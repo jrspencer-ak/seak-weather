@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Pulls NOAA and NWS data and writes the JSON files the web pages read.
+
+Only the Python standard library is used. If a source fails, the last good copy
+is kept, so the pages show older data with its real time instead of a blank.
+"""
+import html
+import json
+import math
+import re
+import sys
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+CFG = json.loads((ROOT / "scripts" / "config.json").read_text())
+UA = "seak-weather (personal marine weather page; github.com)"
+FORECAST_MAX_AGE = 55 * 60      # refetch point forecasts about once an hour
+MS_TO_KT = 1.943844
+MPH_TO_KT = 0.868976
+errors = []
+
+
+# ---------- helpers ----------
+def get(url, limit=None, tries=3):
+    for i in range(tries):
+        try:
+            headers = {"User-Agent": UA}
+            if limit:
+                headers["Range"] = f"bytes=0-{limit - 1}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                return (r.read(limit) if limit else r.read()).decode("utf-8", "replace")
+        except Exception as e:                      # noqa: BLE001
+            if i == tries - 1:
+                raise RuntimeError(f"{url}: {e}") from e
+            time.sleep(2 * (i + 1))
+
+
+def load(path, default):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, obj):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+
+
+def num(s):
+    try:
+        v = float(s)
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def kt(s):
+    v = num(s)
+    return None if v is None else round(v * MS_TO_KT, 1)
+
+
+def c_to_f(s):
+    v = num(s)
+    return None if v is None else round(v * 9 / 5 + 32, 1)
+
+
+# ---------- stations (NDBC) ----------
+def discover_stations(xml_text):
+    """Every NDBC station inside the area, so new ones show up on their own."""
+    b, known = CFG["bbox"], CFG["stations"]
+    out = [dict(id=i, name=n, lat=la, lon=lo, group=g) for i, n, la, lo, g in known]
+    ids = {s["id"] for s in out}
+    if not xml_text:
+        return out
+    for el in ET.fromstring(xml_text).iter("station"):
+        sid, la, lo = el.get("id", "").upper(), num(el.get("lat")), num(el.get("lon"))
+        if sid in ids or la is None or lo is None:
+            continue
+        if b["lat_min"] <= la <= b["lat_max"] and b["lon_min"] <= lo <= b["lon_max"]:
+            near = min(known, key=lambda s: (s[2] - la) ** 2 + ((s[3] - lo) * 0.53) ** 2)
+            name = re.sub(r",?\s*(AK|Alaska)\s*$", "", el.get("name", sid)).strip()
+            out.append(dict(id=sid, name=name, lat=la, lon=lo, group=near[4]))
+    return out
+
+
+def parse_latest_obs(text):
+    """latest_obs.txt: one current reading per station, metric units, UTC."""
+    out = {}
+    for line in text.splitlines():
+        p = line.split()
+        if len(p) < 22 or line.startswith("#"):
+            continue
+        try:
+            t = datetime(*map(int, p[3:8]), tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        wv = num(p[11])
+        out[p[0].upper()] = dict(
+            t=int(t.timestamp()), dir=num(p[8]), wind=kt(p[9]), gust=kt(p[10]),
+            wave=None if wv is None else round(wv * 3.28084, 1), per=num(p[12]),
+            pres=num(p[15]), air=c_to_f(p[17]), water=c_to_f(p[18]))
+    return out
+
+
+def parse_history(text, now, hours=24):
+    """realtime2/ID.txt: newest first. Returns [t, dir, wind, gust, pres, air], oldest first."""
+    rows = []
+    for line in text.splitlines():
+        p = line.split()
+        if line.startswith("#") or len(p) < 14:
+            continue
+        try:
+            t = int(datetime(*map(int, p[:5]), tzinfo=timezone.utc).timestamp())
+        except ValueError:
+            continue
+        if t < now - hours * 3600:
+            break
+        rows.append([t, num(p[5]), kt(p[6]), kt(p[7]), num(p[12]), c_to_f(p[13])])
+    return rows[::-1]
+
+
+# ---------- marine zone forecasts (NWS text) ----------
+PERIOD = re.compile(r"(?:^|\s)\.([A-Z][A-Z' ]+?)\.\.\.(.*?)(?=\s\.[A-Z][A-Z' ]+?\.\.\.|\s*\$\$|$)")
+WET = re.compile(r"rain|snow|shower|thunder|drizzle|sleet|freezing|spray|fog|ice|precip|flurr|volcanic|smoke", re.I)
+
+
+def split_period(text):
+    r = dict(wind=[], gust=[], seas=[], wx=[], text=text.strip())
+    for s in re.split(r"(?<=[a-z0-9])\.\s+", text.strip().rstrip(".") + ". "):
+        s = s.strip().rstrip(".")
+        if not s:
+            continue
+        if re.match(r"(wind )?gusts?\b", s, re.I):
+            r["gust"].append(re.sub(r"^(wind )?gusts?( up)? to ", "", s, flags=re.I))
+        elif re.search(r"\b(seas?|swell|waves?)\b", s, re.I):
+            r["seas"].append(re.sub(r"^Seas ", "", s))
+        elif re.search(r"\bkt\b", s) or re.search(r"\bwinds?\b", s, re.I):
+            m = re.search(r"[,.]?\s*(?:with )?gusts?(?: up)? to (\d+ kt.*)$", s, re.I)
+            if m:
+                r["gust"].append(m.group(1))
+                s = s[:m.start()]
+            r["wind"].append(re.sub(r"\s+winds?\b", "", s))
+        else:
+            r["wx"].append(s)
+    top = [int(x) for x in re.findall(r"(\d+)(?= kt| to \d+ kt)", " ".join(r["wind"]))]
+    gst = [int(x) for x in re.findall(r"(\d+)(?= kt)", " ".join(r["gust"]))]
+    d = re.search(r"\b(NE|NW|SE|SW|N|E|S|W)\b", " ".join(r["wind"]))
+    return dict(wind="; ".join(r["wind"]), gust="; ".join(r["gust"]), seas="; ".join(r["seas"]),
+                wx="; ".join(r["wx"]), max=max(top, default=None), gmax=max(gst, default=None),
+                dir=d.group(1) if d else None, text=r["text"])
+
+
+def parse_marine(text, zone):
+    t = re.sub(r"\s+", " ", text)
+    exp = re.search(r"Expires:(\d{12})", t)
+    start = t.find(zone + "-")
+    if start < 0:
+        raise ValueError(f"{zone}: zone not found in the forecast text")
+    body = t[start:].split("$$")[0]
+    issued = re.search(r"\d{3,4} [AP]M AK[SD]T \w{3} \w{3} \d{1,2} \d{4}", body)
+    if not issued:
+        raise ValueError(f"{zone}: no issue time")
+    body = body[issued.end():]
+    first = re.search(r"\s\.[A-Z][A-Z' ]+?\.\.\.", body)
+    head = body[:first.start()] if first else body
+    alerts = [re.sub(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", lambda m: m.group(0).capitalize(), a.strip().capitalize())
+              for a in re.findall(r"\.\.\.([A-Z][A-Z0-9 ,'/-]+?)\.\.\.", head)]
+    periods = [dict(name=n.strip(), **split_period(x)) for n, x in PERIOD.findall(body)]
+    if not periods:
+        raise ValueError(f"{zone}: no forecast periods")
+    expires = None
+    if exp:
+        expires = int(datetime.strptime(exp.group(1), "%Y%m%d%H%M").replace(tzinfo=timezone.utc).timestamp())
+    return dict(issued=issued.group(0), expires=expires, alerts=alerts, periods=periods)
+
+
+def ak_now(ts):
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ts, ZoneInfo("America/Juneau"))
+
+
+def add_precip_chance(zone, hourly, now):
+    """Highest hourly chance of precipitation inside each named period."""
+    days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+    if not hourly:
+        return
+    base = ak_now(zone.get("issued_ts") or now).replace(hour=0, minute=0, second=0, microsecond=0)
+    names = [p["name"] for p in zone["periods"]]
+    for p in zone["periods"]:
+        n = p["name"]
+        p["pop"] = None
+        if re.search(r"TODAY|THIS (MORNING|AFTERNOON)", n):
+            a, b = base, base + timedelta(hours=18)
+        elif re.search(r"TONIGHT|OVERNIGHT|THIS EVENING", n):
+            a, b = base + timedelta(hours=18), base + timedelta(hours=30)
+        else:
+            m = re.match(r"(MON|TUE|WED|THU|FRI|SAT|SUN)", n)
+            if not m:
+                continue
+            ahead = (days.index(m.group(1)) - base.weekday()) % 7 or 7
+            d = base + timedelta(days=ahead)
+            has_night = f"{m.group(1)} NIGHT" in names
+            if "NIGHT" in n and " AND " not in n:
+                a, b = d + timedelta(hours=18), d + timedelta(hours=30)
+            else:
+                a, b = d + timedelta(hours=6), d + timedelta(hours=18 if has_night else 30)
+        v = [h[4] for h in hourly if a.timestamp() <= h[0] < b.timestamp() and h[4] is not None]
+        if v:
+            p["pop"] = max(v)
+
+
+def issued_ts(s):
+    m = re.match(r"(\d{1,2})(\d\d) ([AP])M (AK[SD]T) \w{3} (\w{3} \d{1,2} \d{4})", s)
+    if not m:
+        return None
+    d = datetime.strptime(m.group(5), "%b %d %Y")
+    h = int(m.group(1)) % 12 + (12 if m.group(3) == "P" else 0)
+    off = 8 if m.group(4) == "AKDT" else 9
+    return int((d + timedelta(hours=h + off, minutes=int(m.group(2)))).replace(tzinfo=timezone.utc).timestamp())
+
+
+# ---------- NWS point forecasts ----------
+def parse_hourly(obj):
+    """Rows of [t, dir, wind kt, gust kt, chance %, temp F, weather]. The feed is in mph."""
+    rows = []
+    for key in sorted(obj["PeriodNameList"], key=int):
+        p = obj.get(obj["PeriodNameList"][key])
+        if not p:
+            continue
+        for i, t in enumerate(p["unixtime"]):
+            def v(k):
+                a = p.get(k) or []
+                return num(a[i]) if i < len(a) else None
+            w, g, wx = v("windSpeed"), v("windGust"), p.get("weather") or []
+            rows.append([int(t), v("windDirection"),
+                         None if w is None else round(w * MPH_TO_KT, 1),
+                         None if g is None else round(g * MPH_TO_KT, 1),
+                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else ""])
+    if not rows:
+        raise ValueError("no hourly rows")
+    return dict(made=obj.get("creationDate"), rows=rows)
+
+
+WINDS = re.compile(r"((?:Light|Calm|Variable|Breezy|Windy|North|South|East|West)[^.]*?\bwinds?\b[^.]*|Calm wind)", re.I)
+
+
+def parse_town(obj):
+    d, t, out = obj["data"], obj["time"], []
+    for i, name in enumerate(t["startPeriodName"]):
+        txt = (d["text"][i] or "").strip()
+        w = WINDS.search(txt)
+        g = re.search(r"gust(?:s|ing)?(?: as high as| up to| to)? (\d+) mph", txt)
+        out.append(dict(name=name, label=t["tempLabel"][i], temp=num(d["temperature"][i]), pop=num(d["pop"][i]),
+                        wx=d["weather"][i], wind=re.sub(r"\s+winds?\b", "", w.group(1)).strip() if w else None,
+                        gust=int(g.group(1)) if g else None, text=txt))
+    hz = [dict(name=n, url=html.unescape(u)) for n, u in zip(d.get("hazard") or [], d.get("hazardUrl") or [])]
+    return dict(made=obj.get("creationDate"), periods=out, alerts=hz)
+
+
+def point_url(la, lo, kind=None):
+    return f"https://forecast.weather.gov/MapClick.php?lat={la}&lon={lo}" + (f"&FcstType={kind}" if kind else "")
+
+
+# ---------- tides (NOAA CO-OPS) ----------
+def parse_tides(obj):
+    if "predictions" not in obj:
+        raise ValueError(str(obj)[:200])
+    return [[int(datetime.strptime(p["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp()),
+             round(float(p["v"]), 1), p["type"][0]] for p in obj["predictions"]]
+
+
+TIDE_API = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?application=seak_weather&datum=MLLW&time_zone=gmt&units=english&format=json"
+
+
+# ---------- zone outlines ----------
+def thin(ring, tol):
+    """Douglas-Peucker line simplification."""
+    if len(ring) < 5:
+        return ring
+    keep, stack = {0, len(ring) - 1}, [(0, len(ring) - 1)]
+    if ring[0] == ring[-1]:
+        mid = max(range(len(ring)), key=lambda i: (ring[i][0] - ring[0][0]) ** 2 + (ring[i][1] - ring[0][1]) ** 2)
+        keep.add(mid)
+        stack = [(0, mid), (mid, len(ring) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (x1, y1), (x2, y2) = ring[a][:2], ring[b][:2]
+        n = math.hypot(x2 - x1, y2 - y1) or 1e-12
+        best, at = 0, None
+        for i in range(a + 1, b):
+            d = abs((x2 - x1) * (y1 - ring[i][1]) - (x1 - ring[i][0]) * (y2 - y1)) / n
+            if d > best:
+                best, at = d, i
+        if at is not None and best > tol:
+            keep.add(at)
+            stack += [(a, at), (at, b)]
+    return [[round(ring[i][0], 4), round(ring[i][1], 4)] for i in sorted(keep)]
+
+
+def polygons(g):
+    if not g:
+        return []
+    if g["type"] == "Polygon":
+        return [g["coordinates"]]
+    if g["type"] == "MultiPolygon":
+        return g["coordinates"]
+    return [p for x in g.get("geometries", []) for p in polygons(x)]
+
+
+def zone_outlines(old):
+    if old.get("official"):
+        return old
+
+    def one(z):
+        f = json.loads(get(f"https://api.weather.gov/zones/coastal/{z[0]}"))
+        polys = [[thin(p[0], 0.002)] for p in polygons(f["geometry"])]
+        polys = [p for p in polys if len(p[0]) > 3]
+        if not polys:
+            raise ValueError(f"{z[0]}: no outline")
+        return z[0], polys
+    with ThreadPoolExecutor(4) as ex:
+        return dict(official=True, zones=dict(ex.map(one, CFG["zones"])))
+
+
+# ---------- run ----------
+def attempt(label, fn, fallback=None):
+    try:
+        return fn()
+    except Exception as e:                          # noqa: BLE001
+        errors.append(f"{label}: {e}")
+        return fallback
+
+
+def main():
+    now = int(time.time())
+    old = load(DATA / "latest.json", {})
+    if old.get("preview"):
+        old = {}
+
+    # Stations
+    xml_text = attempt("station list", lambda: get("https://www.ndbc.noaa.gov/activestations.xml"))
+    stations = attempt("station list", lambda: discover_stations(xml_text)) or discover_stations(None)
+    obs = attempt("latest readings", lambda: parse_latest_obs(get("https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt")), {})
+    prev = {s["id"]: s for s in old.get("stations", [])}
+
+    # Point forecasts are shared between stations that sit on the same spot
+    cache = load(DATA / "points.json", {})
+
+    def hourly(la, lo):
+        key = f"{round(la * 50) / 50:.2f},{round(lo * 25) / 25:.2f}"
+        hit = cache.get(key)
+        if hit and now - hit["got"] < FORECAST_MAX_AGE:
+            return hit
+        got = attempt(f"point {key}", lambda: parse_hourly(json.loads(get(point_url(la, lo, "digitalJSON")))))
+        if got:
+            got["got"] = now
+            cache[key] = got
+            return got
+        return hit
+
+    def station(s):
+        sid = s["id"]
+        f = DATA / "stations" / f"{sid}.json"
+        was = load(f, {})
+        if was.get("preview"):
+            was = {}
+        hist = attempt(f"history {sid}", lambda: parse_history(
+            get(f"https://www.ndbc.noaa.gov/data/realtime2/{sid}.txt", limit=24000, tries=1), now))
+        if hist is None:
+            hist = [r for r in was.get("history", []) if r[0] > now - 86400]
+        s["now"] = obs.get(sid) or prev.get(sid, {}).get("now")
+        if hist and (not s["now"] or hist[-1][0] > s["now"]["t"]):
+            t, d, w, g, pr, air = hist[-1]
+            s["now"] = {**(s["now"] or {}), "t": t, "dir": d, "wind": w, "gust": g, "pres": pr, "air": air}
+        fc = hourly(s["lat"], s["lon"])
+        save(f, dict(id=sid, history=hist, forecast=[r for r in (fc or {}).get("rows", []) if now - 3600 <= r[0] < now + 3 * 86400],
+                     made=(fc or {}).get("made")))
+        return s
+
+    with ThreadPoolExecutor(6) as ex:
+        stations = list(ex.map(station, stations))
+
+    # Marine zones
+    old_z = {z["id"]: z for z in old.get("zones", [])}
+
+    def zone(z):
+        zid, name, la, lo = z
+        r = attempt(f"zone {zid}", lambda: parse_marine(
+            get(f"https://tgftp.nws.noaa.gov/data/forecasts/marine/coastal/pk/{zid.lower()}.txt"), zid))
+        if not r:
+            return old_z.get(zid) or dict(id=zid, name=name, lat=la, lon=lo, periods=[], alerts=[], issued=None, expires=None)
+        r.update(id=zid, name=name, lat=la, lon=lo, issued_ts=issued_ts(r["issued"]))
+        add_precip_chance(r, (hourly(la, lo) or {}).get("rows"), now)
+        return r
+    with ThreadPoolExecutor(4) as ex:
+        zones = list(ex.map(zone, CFG["zones"]))
+
+    # Tides
+    old_t = {t["id"]: t for t in old.get("tides", [])}
+    day0 = datetime.fromtimestamp(now, timezone.utc) - timedelta(days=1)
+
+    def tide(t):
+        tid, name, note = t
+        was = old_t.get(tid)
+        if was and now - was.get("got", 0) < 6 * 3600:
+            return {**was, "name": name, "note": note}
+        r = attempt(f"tide {name}", lambda: parse_tides(json.loads(get(
+            f"{TIDE_API}&product=predictions&interval=hilo&station={tid}&begin_date={day0:%Y%m%d}&end_date={day0 + timedelta(days=9):%Y%m%d}"))))
+        return dict(id=tid, name=name, note=note, hilo=r, got=now) if r else (was or dict(id=tid, name=name, note=note, hilo=[]))
+    with ThreadPoolExecutor(4) as ex:
+        tides = list(ex.map(tide, CFG["tides"]))
+
+    def gauge():
+        d = json.loads(get(f"{TIDE_API}&product=water_level&station=9452210&date=latest"))["data"][0]
+        t = datetime.strptime(d["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+        return dict(t=int(t.timestamp()), ft=round(float(d["v"]), 1))
+    juneau = attempt("Juneau gauge", gauge) or old.get("gauge")
+
+    # Towns
+    old_w = {w["name"]: w for w in old.get("towns", [])}
+
+    def town(w):
+        name, la, lo = w
+        was = old_w.get(name)
+        if was and was.get("periods") and now - was.get("got", 0) < FORECAST_MAX_AGE:
+            return was
+        r = attempt(f"town {name}", lambda: parse_town(json.loads(get(point_url(la, lo, "json")))))
+        if not r:
+            return was or dict(name=name, url=point_url(la, lo), periods=[], alerts=[], hourly=[])
+        h = hourly(la, lo) or {}
+        r.update(name=name, url=point_url(la, lo), got=now, hourly=[x for x in h.get("rows", []) if x[0] < now + 7 * 86400])
+        return r
+    with ThreadPoolExecutor(4) as ex:
+        towns = list(ex.map(town, CFG["towns"]))
+
+    shapes = load(DATA / "zones.json", {})
+    shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / "assets" / "zones_approx.json", {})
+    save(DATA / "zones.json", shapes)
+    save(DATA / "points.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
+    save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, zones=zones,
+                                    tides=tides, gauge=juneau, towns=towns, problems=len(errors)))
+
+    for e in errors:
+        print("WARN", e)
+    good = [bool(obs), any(z["periods"] for z in zones), any(t["hilo"] for t in tides), any(w["periods"] for w in towns)]
+    print(f"stations {len(stations)}  current readings {sum(1 for s in stations if s['now'])}  warnings {len(errors)}")
+    if not any(good):
+        sys.exit("Every source failed. Not publishing.")
+
+
+if __name__ == "__main__":
+    main()
