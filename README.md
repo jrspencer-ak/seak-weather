@@ -1,4 +1,4 @@
-# Southeast Marine Weather
+# SEAK Marine Weather Hub
 
 Marine zone forecasts, station readings, tides, town forecasts and a wind map for Southeast Alaska.
 
@@ -30,4 +30,4 @@ Edit `scripts/config.json` to add or remove stations, zones, tide locations or t
 
 ## Sources
 
-NDBC (stations), NWS Juneau (marine and land forecasts), NOAA CO-OPS (tides). Coastline: GSHHG. Map library: Leaflet.
+NDBC (buoys and shore stations), Aviation Weather Center (airports), NRCS SNOTEL (mountain snow), NWS Juneau (marine and land forecasts), NOAA CO-OPS (tides). Coastline: GSHHG. Map library: Leaflet.

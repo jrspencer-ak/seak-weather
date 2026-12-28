@@ -141,5 +141,30 @@
     ["Hydaburg", 55.205, -132.824],
     ["Thorne Bay", 55.688, -132.522],
     ["Yakutat", 59.547, -139.727]
+  ],
+  "airports": [
+    ["PAJN", "Juneau Airport"],
+    ["PAGY", "Skagway Airport"],
+    ["PAHN", "Haines Airport"],
+    ["PAGS", "Gustavus Airport"],
+    ["PAOH", "Hoonah Airport"],
+    ["PAGN", "Angoon Seaplane Base"],
+    ["PASI", "Sitka Airport"],
+    ["PAFE", "Kake Airport"],
+    ["PAPG", "Petersburg Airport"],
+    ["PAWG", "Wrangell Airport"],
+    ["PAKT", "Ketchikan Airport"],
+    ["PAKW", "Klawock Airport"],
+    ["PAHY", "Hydaburg Seaplane Base"],
+    ["PAYA", "Yakutat Airport"]
+  ],
+  "snow": [
+    ["1270:AK:SNTL", "Heen Latinee", 2100, 58.69652, -134.86448],
+    ["1001:AK:SNTL", "Long Lake", 840, 58.186, -133.83217],
+    ["1318:AK:SNTL", "Hoonah", 1520, 58.12411, -135.413],
+    ["1313:AK:SNTLT", "Mount Ripinsky", 2580, 59.2599, -135.49339],
+    ["1285:AK:SNTL", "Flower Mountain", 2540, 59.39617, -136.28123],
+    ["1176:AK:SNTL", "Moore Creek Bridge", 2250, 59.58668, -135.19455],
+    ["1363:AK:SNTL", "Mount Tyee", 2750, 56.19633, -131.45391]
   ]
 }

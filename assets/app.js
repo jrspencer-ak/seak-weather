@@ -7,7 +7,7 @@ const S = {};
   const fmt = o => { const f = new Intl.DateTimeFormat('en-US', {timeZone: TZ, ...o}); return t => f.format(new Date(t * 1000)); };
   const clock = fmt({hour: 'numeric', minute: '2-digit'}), dayClock = fmt({weekday: 'short', hour: 'numeric', minute: '2-digit'});
   const full = fmt({weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
-  const dayName = fmt({weekday: 'short', month: 'short', day: 'numeric'}), wd = fmt({weekday: 'short'}), hourOnly = fmt({hour: 'numeric'});
+  const dayName = fmt({weekday: 'short', month: 'short', day: 'numeric'}), wd = fmt({weekday: 'short'}), monthDay = fmt({month: 'short', day: 'numeric'}), hourOnly = fmt({hour: 'numeric'});
   const hour24 = fmt({hour: '2-digit', hourCycle: 'h23'});
   const safe = u => /^https:\/\//.test(u || '') ? esc(u) : '#';
   const link = (u, t) => `<a href="${safe(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
@@ -30,11 +30,13 @@ const S = {};
   // The arrow points the way the wind is blowing, so it is turned 180 degrees from the reported direction.
   const arrow = (dir, kt, size = 18) => dir == null || !kt ? `<i class="sw" style="--c:${color(kt)}"></i>`
     : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(${dir + 180} 12 12)" d="M12 1 20 13H15V23H9V13H4Z" fill="${color(kt)}" stroke="#14222c" stroke-width="1"/></svg>`;
-  const windCell = (dir, kt) => kt == null ? '–' : `<span class="w">${arrow(dir, kt)}${kt === 0 ? 'Calm' : `${card(dir)} ${r0(kt)}`}</span>`;
+  const windCell = (dir, kt) => kt == null ? '–' : `<span class="w">${arrow(dir, kt)}${kt === 0 ? 'Calm' : `${card(dir) || 'Var'} ${r0(kt)}`}</span>`;
   const gustCell = kt => kt == null ? '–' : `<span class="w"><i class="sw" style="--c:${color(kt)}"></i>${r0(kt)}</span>`;
   const sev = a => /storm|hurricane|high wind/i.test(a) ? 'storm' : /gale/i.test(a) ? 'gale' : '';
   const nice = n => { const s = n.toLowerCase(); return s[0].toUpperCase() + s.slice(1).replace(/\b(mon|tue|wed|thu|fri|sat|sun)\b/g, m => m[0].toUpperCase() + m.slice(1)); };
-  const stationUrl = id => `https://www.ndbc.noaa.gov/station_page.php?station=${encodeURIComponent(id.toLowerCase())}`;
+  const stationUrl = s => s.kind === 'airport' ? `https://www.weather.gov/wrh/timeseries?site=${encodeURIComponent(s.id)}` : `https://www.ndbc.noaa.gov/station_page.php?station=${encodeURIComponent(s.id.toLowerCase())}`;
+  const sourceName = s => s.kind === 'airport' ? 'View source: NWS airport page' : 'View source: NDBC station page';
+  const snowUrl = s => `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(s.id.split(':')[0])}`;
   const zoneUrl = id => `https://forecast.weather.gov/MapClick.php?zoneid=${encodeURIComponent(id)}`;
   const tideUrl = id => `https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${encodeURIComponent(id)}`;
   const pointUrl = s => `https://forecast.weather.gov/MapClick.php?lat=${s.lat}&lon=${s.lon}`;
@@ -88,8 +90,9 @@ const S = {};
       svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
       let g = '';
       for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-6; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 5}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
-      const every = (c.t1 - c.t0) / 3600 * 46 / (W - L - R), hrs = [3, 6, 12, 24].find(h => h >= every) || 48;
-      for (let t = Math.ceil(c.t0 / 3600) * 3600; t <= c.t1; t += 3600) {
+      if (c.days) { const n = Math.ceil((c.t1 - c.t0) / 86400 * 56 / (W - L - R)); for (let t = c.t0 + n * 43200; t < c.t1; t += n * 86400) g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${monthDay(t)}</text>`; }
+      const every = c.days ? 1e9 : (c.t1 - c.t0) / 3600 * 46 / (W - L - R), hrs = [3, 6, 12, 24].find(h => h >= every) || 48;
+      for (let t = Math.ceil(c.t0 / 3600) * 3600; !c.days && t <= c.t1; t += 3600) {
         const h = +hour24(t); if (h % Math.min(hrs, 24)) continue;
         if (h === 0) g += `<line class="grid" stroke-dasharray="2 3" x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}"/>`;
         if (X(t) > L + 8 && X(t) < W - 20) g += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${h === 0 ? wd(t) : hourOnly(t).replace(/\s/g, '').toLowerCase()}</text>`;
@@ -198,14 +201,14 @@ const S = {};
     const row = s => {
       const n = s.now, ok = fresh(n);
       const extra = n && ok ? [n.wave != null && `Waves ${n.wave} ft${n.per ? ` at ${r0(n.per)} s` : ''}`, n.water != null && `Water ${r0(n.water)}°F`].filter(Boolean).join(', ') : '';
-      return `<tr><td>${link(stationUrl(s.id), s.name)}<small>${n ? esc(ok ? clock(n.t) : `Last report ${full(n.t)}`) : S.d.preview ? 'Not loaded in this preview' : 'No recent report'}${extra ? `<br>${esc(extra)}` : ''}</small></td><td>${ok ? windCell(n.dir, n.wind) : '–'}</td><td>${ok ? gustCell(n.gust) : '–'}</td><td>${ok && n.air != null ? r0(n.air) + '°' : '–'}</td></tr>`;
+      return `<tr><td>${link(stationUrl(s), s.name)}<small>${n ? esc(ok ? clock(n.t) : `Last report ${full(n.t)}`) : S.d.preview ? 'Not loaded in this preview' : 'No recent report'}${extra ? `<br>${esc(extra)}` : ''}</small></td><td>${ok ? windCell(n.dir, n.wind) : '–'}</td><td>${ok ? gustCell(n.gust) : '–'}</td><td>${ok && n.air != null ? r0(n.air) + '°' : '–'}</td></tr>`;
     };
     const [close, far] = nearStations();
     const head = t => `<tr class="group"><td colspan="4">${esc(t)}</td></tr>`, first = R().first || [], rank = g => first.includes(g) ? first.indexOf(g) : 9;
-    const grouped = list => { const sea = list.filter(x => !x.town), town = list.filter(x => x.town); return [...new Set(sea.map(x => x.group))].sort((a, b) => rank(a) - rank(b)).map(g => head(S.d.groups[g]) + sea.filter(x => x.group === g).map(row).join('')).join('') + (town.length ? head('Harbors and towns') + town.map(row).join('') : ''); };
+    const grouped = list => { const sea = list.filter(x => !x.town), town = list.filter(x => x.town); return [...new Set(sea.map(x => x.group))].sort((a, b) => rank(a) - rank(b)).map(g => head(S.d.groups[g]) + sea.filter(x => x.group === g).map(row).join('')).join('') + (town.length ? head('Harbors, airports and towns') + town.map(row).join('') : ''); };
     const table = list => `<table class="stn"><thead><tr><th>Station</th><th>Wind (kt)</th><th>Gust (kt)</th><th>Air °F</th></tr></thead><tbody>${grouped(list)}</tbody></table>`;
     el.innerHTML = table(close) + moreBtn('stations', `More stations (${far.length})`) + (more.stations ? table(far) : '')
-      + `<p class="src">Open water stations come first, closest to ${esc(region)}. Each name opens its NDBC page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="map.html">wind map</a> for the past 24 hours and forecast.</p>`;
+      + `<p class="src">Open water stations come first, closest to ${esc(region)}. Each name opens its official page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="map.html">wind map</a> for the past 24 hours and forecast.</p>`;
     onMore(el, stations);
   }
 
@@ -241,36 +244,41 @@ const S = {};
     windPlot(box, h, 'Wind (mph)', t0, t1, 'mph');
   }
 
+  /* ---------- mountain snow ---------- */
+  const delta = v => v == null ? '–' : v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0';
+  const snowNow = s => s.depth != null && (S.d.preview ? S.d.made : Date.now() / 1000) - s.t < 3 * 86400;
+  const snowBy = () => split(S.d.mountain || [], s => miles(s.lat, s.lon), 3);
+  function snowPlot(el, s) {
+    const p = s.daily.slice(); if (s.t != null && (!p.length || s.t > p[p.length - 1][0])) p.push([s.t, s.depth]);
+    if (p.length > 2) plot(el, {title: 'Snow depth (in)', h: 160, t0: p[0][0], t1: p[p.length - 1][0], atLeast: 0, days: true, series: [{pts: p}], read: k => { const x = near(p, k); return `${esc(dayName(x[0]))}: ${x[1]} in`; }});
+  }
+  function snow(el) {
+    const [close, far] = snowBy(), row = s => `<tr><td>${link(snowUrl(s), s.name)}<small>${s.elev.toLocaleString('en-US')} ft${s.t ? `. ${esc(snowNow(s) ? full(s.t) : `Last depth ${dayName(s.t)}`)}` : ''}</small></td><td>${snowNow(s) ? `<b>${s.depth}</b>` : '–'}</td><td>${snowNow(s) ? delta(s.d1) : '–'}</td><td>${snowNow(s) ? delta(s.d7) : '–'}</td><td>${s.temp == null ? '–' : r0(s.temp) + '°'}</td></tr>`;
+    const table = l => `<table class="stn"><thead><tr><th>Site</th><th>Depth (in)</th><th>1 day</th><th>7 days</th><th>Air °F</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table>`;
+    el.innerHTML = !close.length && !far.length ? '<p class="none">Snow data could not be loaded.</p>' : (close.length ? table(close) : `<p class="none">There is no automated snow site near ${esc(region)}.</p>`) + (far.length ? moreBtn('snow', `More sites (${far.length})`) : '') + (more.snow ? table(far) : '');
+    el.insertAdjacentHTML('beforeend', `<p class="src">Automated USDA SNOTEL sites. Depth sensors can read wrong during heavy snowfall. ${link('https://www.weather.gov/aprfc/Snow_Depth', 'NWS Alaska snow depth map')}</p>`);
+    onMore(el, snow);
+  }
+
   /* ---------- page ---------- */
   const hint = {
     marine: () => zonesBy()[0].map(z => `${z.name}: ${z.alerts.length ? z.alerts[0].replace(/^(gale warning|small craft advisory|storm warning).*/i, '$1').toLowerCase() : 'no warnings'}`).join('. '),
     stations: () => { const b = nearStations()[0].filter(s => fresh(s.now) && s.now.wind != null).sort((x, y) => y.now.wind - x.now.wind)[0]; return b ? `Windiest near ${region}: ${b.name}, ${r0(b.now.wind)} kt${b.now.gust ? ` gusting ${r0(b.now.gust)}` : ''}` : `No current readings near ${region}`; },
     tides: () => { const x = tideNow(tideId); return `${x.s.name}: ${x.line}`; },
     land: () => { const w = S.d.towns.find(x => x.name === townSel), p = w?.periods[0]; return p ? `${w.name}: ${p.label.toLowerCase()} ${p.temp}°F${w.alerts.length ? `. ${w.alerts.map(x => x.name).join(', ')}` : ''}` : `${townSel}: forecast not loaded`; },
+    snow: () => { const s = snowBy()[0].find(snowNow); return s ? `${s.name}: ${s.depth} in at ${s.elev.toLocaleString('en-US')} ft` : `No recent snow depth near ${region}`; },
   };
-  const PARTS = [['marine', 'Marine zone forecasts', marine], ['stations', 'Buoy and station data', stations], ['tides', 'Tides', tides], ['land', 'Land forecasts', land]];
+  const PARTS = [['marine', 'Marine zone forecasts', marine], ['stations', 'Buoy and station data', stations], ['tides', 'Tides', tides], ['land', 'Land forecasts', land], ['snow', 'Mountain snow depth', snow]];
   const refreshHints = () => document.querySelectorAll('[data-hint]').forEach(e => { e.textContent = hint[e.dataset.hint](); });
+  // Same sections in the same order everywhere. Phones start closed, desktop starts open.
   function build(view) {
-    const main = $('#main');
-    if (view === 'mobile') {
-      main.innerHTML = PARTS.map(([id, name]) => `<details class="menu" id="${id}"><summary>${name}<small data-hint="${id}"></small></summary><div class="body"></div></details>`).join('') + '<p><a class="btn" href="map.html">Open the wind map</a></p>';
-      for (const [id, , fn] of PARTS) $('#' + id).addEventListener('toggle', e => { if (e.target.id === id && e.target.open) fn($('.body', e.target)); });
-    } else {
-      main.innerHTML = `<div class="card two"><section id="tides"><h2>Tides</h2><div class="body"></div></section><section><h2>Active marine warnings</h2><div id="warn"></div></section></div>`
-        + [['marine', 'Marine zone forecasts'], ['stations', 'Buoy and station data'], ['land', 'Land forecasts']].map(([id, n]) => `<section class="card" id="${id}"><h2>${n}</h2><div class="body"></div></section>`).join('');
-    }
-    paint(view);
-  }
-  function paint(view) {
+    $('#main').innerHTML = PARTS.map(([id, name]) => `<details class="menu" id="${id}"><summary>${name}<small data-hint="${id}"></small></summary><div class="body"></div></details>`).join('') + '<p><a class="btn" href="map.html">Open the wind map</a></p>';
+    for (const [id, , fn] of PARTS) { const d = $('#' + id); d.addEventListener('toggle', () => { if (d.open) fn($('.body', d)); }); if (view === 'desktop') d.open = true; }
     refreshHints();
-    if (view === 'mobile') { for (const [id, , fn] of PARTS) if ($('#' + id).open) fn($('#' + id + ' .body')); return; }
-    for (const [id, , fn] of PARTS) fn($('#' + id + ' .body'));
-    const warn = el => {
-      const [home, far] = zonesBy(), busy = far.filter(z => z.alerts.length), chips = l => l.map(z => z.alerts.map(a => `<span class="alert ${sev(a)}">${esc(z.name)}<br><span style="font-weight:400">${esc(a)}</span></span>`).join('')).join('');
-      el.innerHTML = (chips(home) || `<p>None near ${esc(region)} right now.</p>`) + (busy.length ? moreBtn('warn', `More warnings (${busy.length} ${busy.length === 1 ? 'zone' : 'zones'})`) : '') + (more.warn ? chips(busy) : '');
-      onMore(el, warn);
-    };
-    warn($('#warn'));
+  }
+  function paint() {
+    refreshHints();
+    for (const [id, , fn] of PARTS) if ($('#' + id).open) fn($('#' + id + ' .body'));
   }
   async function load() {
     const r = await fetch('data/latest.json?t=' + Math.floor(Date.now() / 60000)); if (!r.ok) throw new Error(r.status);
@@ -286,7 +294,7 @@ const S = {};
     tideId = R().tide; townSel = R().town; zoneSel = 'all';
   };
   const regionSelect = after => { const el = $('#regionSel'); el.innerHTML = Object.keys(REGIONS).map(n => `<option${n === region ? ' selected' : ''}>${n}</option>`).join(''); el.onchange = () => { setRegion(el.value); el.blur(); after(); }; };
-  Object.assign(S, {regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, stationUrl, pointUrl, load, remember});
+  Object.assign(S, {regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, stationUrl, sourceName, snowUrl, snowNow, snowPlot, delta, pointUrl, load, remember});
   const want = document.body.dataset.view;
   if (want) {
     const view = want === 'auto' ? (innerWidth < 821 ? 'mobile' : 'desktop') : want;
