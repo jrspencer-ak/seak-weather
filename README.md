@@ -1,6 +1,6 @@
-# SEAK Marine Weather Hub
+# SEAK and PWS Marine Weather Hubs
 
-Marine zone forecasts, station readings, tides, town forecasts and a wind map for Southeast Alaska.
+Marine zone forecasts, station readings, tides, town forecasts, snow depth and a wind map for Southeast Alaska and for Prince William Sound.
 
 ## Put it online
 
@@ -16,12 +16,13 @@ Marine zone forecasts, station readings, tides, town forecasts and a wind map fo
 - Computer: `https://USERNAME.github.io/seak-weather/desktop`
 - Map: `https://USERNAME.github.io/seak-weather/map`
 - `https://USERNAME.github.io/seak-weather/` picks phone or computer by screen width.
+- Prince William Sound: `https://USERNAME.github.io/seak-weather/pws`, with `pws-mobile`, `pws-desktop` and `pws-map`.
 
 ## How it works
 
 `scripts/fetch.py` runs about every 20 minutes on GitHub, pulls the public feeds, and writes the files in `data/`. The pages only read those files. If a source is down, the last good data stays up with its original time.
 
-Edit `scripts/config.json` to add or remove stations, zones, tide locations or towns. New NDBC stations inside the area are picked up automatically.
+Edit `scripts/config.json` (Southeast) or `scripts/config-pws.json` (Prince William Sound) to add or remove stations, zones, tide locations or towns. The region menus are in `assets/area-seak.js` and `assets/area-pws.js`. New NDBC stations inside the area are picked up automatically.
 
 ## Keep in mind
 
@@ -30,4 +31,4 @@ Edit `scripts/config.json` to add or remove stations, zones, tide locations or t
 
 ## Sources
 
-NDBC (buoys and shore stations), Aviation Weather Center (airports), NRCS SNOTEL (mountain snow), NWS Juneau (marine and land forecasts), NOAA CO-OPS (tides). Coastline: GSHHG. Map library: Leaflet.
+NDBC (buoys and shore stations), Aviation Weather Center (airports), NRCS SNOTEL (mountain snow), NWS Juneau and Anchorage (marine and land forecasts), NOAA CO-OPS (tides). Coastline: GSHHG. Map library: Leaflet.

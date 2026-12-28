@@ -1,10 +1,10 @@
 /* Wind map: one arrow per station, forecast zones underneath, details in a panel. */
 {
   const {$, esc, clock, full, dayClock, link, color, card, r0, fresh, sev, now} = S;
-  const v = S.remember(); $('#back').href = v === 'mobile' ? 'mobile.html' : v === 'desktop' ? 'desktop.html' : 'index.html';
+  const v = S.remember(); $('#back').href = v === 'mobile' || v === 'desktop' ? AREA.pages + v + '.html' : AREA.index;
   const css = n => getComputedStyle(document.body).getPropertyValue(n);
-  const map = L.map('map', {zoomControl: false, minZoom: 5, maxZoom: 13, zoomSnap: .5, maxBounds: [[53, -145], [61.5, -127]], maxBoundsViscosity: .8});
-  const ALL = [[54.7, -140.2], [59.9, -130.6]], home = () => { const {at: [y, x], r} = S.region(), d = Math.max(.28, r * .0125); return [[y - d, x - d * 2], [y + d, x + d * 2]]; };
+  const map = L.map('map', {zoomControl: false, minZoom: 5, maxZoom: 13, zoomSnap: .5, maxBounds: AREA.limits, maxBoundsViscosity: .8});
+  const ALL = AREA.bounds, home = () => { const {at: [y, x], r} = S.region(), d = Math.max(.28, r * .0125); return [[y - d, x - d * 2], [y + d, x + d * 2]]; };
   let wide = false; const whole = $('#whole'), label = () => { whole.textContent = wide ? 'My region' : 'Whole area'; };
   map.fitBounds(home()); whole.onclick = () => { wide = !wide; map.fitBounds(wide ? ALL : home()); label(); };
   S.regionSelect(() => { wide = false; label(); map.fitBounds(home()); panel.hidden = true; });
@@ -17,7 +17,7 @@
   let coast, marks = [], layer = L.layerGroup().addTo(map), zoneLayers = [], zl;
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => coast?.setStyle(landLook()));
 
-  const TOWNS = [['Juneau', 58.3, -134.42, 0], ['Haines', 59.236, -135.445, 0], ['Skagway', 59.458, -135.31, 0], ['Sitka', 57.053, -135.33, 0], ['Hoonah', 58.11, -135.44, 0], ['Angoon', 57.503, -134.58, 0], ['Gustavus', 58.413, -135.737, 8], ['Pelican', 57.96, -136.227, 8], ['Tenakee Springs', 57.78, -135.219, 8], ['Elfin Cove', 58.194, -136.343, 9], ['Kake', 56.976, -133.947, 0], ['Petersburg', 56.812, -132.956, 0], ['Wrangell', 56.471, -132.377, 0], ['Ketchikan', 55.342, -131.646, 0], ['Craig', 55.476, -133.148, 0], ['Yakutat', 59.547, -139.727, 0], ['Metlakatla', 55.129, -131.572, 8], ['Hydaburg', 55.205, -132.824, 8], ['Thorne Bay', 55.688, -132.522, 8], ['Port Alexander', 56.248, -134.647, 8]];
+  const TOWNS = AREA.towns;
   const names = L.layerGroup().addTo(map);
 
   /* ---------- panel ---------- */
@@ -31,11 +31,11 @@
     openId = s.id; const n = s.now, ok = fresh(n);
     show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts"><div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div><div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div>${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
 <p class="src">${n ? `${ok ? 'Read' : '<b>Old reading,</b> from'} ${esc(full(n.t))}. ` : ''}${link(S.stationUrl(s), S.sourceName(s))}</p></details><div class="wp"></div><div class="more"><p class="none">Loading history and forecast</p></div>`);
-    let d; try { const r = await fetch(`data/stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { if (openId === s.id) $('.more', panel).innerHTML = '<p class="none">History and forecast could not be loaded.</p>'; return; }
+    let d; try { const r = await fetch(`${AREA.data}stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { if (openId === s.id) $('.more', panel).innerHTML = '<p class="none">History and forecast could not be loaded.</p>'; return; }
     if (openId !== s.id) return;
     const t = now(), past = d.history.filter(r => r[0] >= t - 90000), fut = d.forecast.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), any = past.some(r => r[2] != null);
     const table = (list, chance) => `<table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th><th>${chance ? 'Precip' : 'Air °F'}</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td><td>${chance ? `${r[4] == null ? '–' : r[4] + '%'}<small>${esc(r[6])}</small>` : r[5] == null ? '–' : r0(r[5]) + '°'}</td></tr>`).join('')}</tbody></table>`;
-    const pre = S.d.preview ? '<p class="none">Not loaded in this preview. Open Point Arden to see it with real data.</p>' : null;
+    const pre = S.d.preview ? '<p class="none">Not loaded in this preview.</p>' : null;
     $('.more', panel).innerHTML = `<details${any ? ' open' : ''}><summary>Past 24 hours</summary><div class="a"></div>${any ? table(rows([...past].reverse().map(r => r).reduce((o, r) => (o.push([-r[0], ...r.slice(1)]), o), []), 3600).map(r => [-r[0], ...r.slice(1)])) : pre || '<p class="none">This station has not reported wind in the past day.</p>'}<p class="src">${link(S.stationUrl(s), S.sourceName(s))}</p></details>
 <details${fut.length ? ' open' : ''}><summary>NWS forecast at this spot</summary><div class="b"></div>${fut.length ? table(rows(fut, 10800), true) : pre || '<p class="none">No point forecast is loaded.</p>'}<p class="src">${d.made ? `Forecast made ${esc(full(Date.parse(d.made) / 1000))}. ` : ''}${link(S.pointUrl(s), 'View source: NWS point forecast')}</p></details>`;
     if (any) S.windPlot($('.a', panel), past, 'Measured wind (kt)', past[0][0], past[past.length - 1][0]);
@@ -98,7 +98,7 @@
   }
   $('#legend').innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Shaded water: <span style="color:light-dark(#a3001f,#ff9aa8)">gale</span> or <span style="color:light-dark(#7a5b00,#ffd54a)">small craft</span>. Tap for the forecast.<br>Blue box: snow depth.`;
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
-  Promise.all([S.load(), get('assets/coast.json'), get('data/zones.json').catch(() => get('assets/zones_approx.json'))]).then(([, c, z]) => {
+  Promise.all([S.load(), get(AREA.coast), get(AREA.data + 'zones.json').catch(() => get(AREA.outlines))]).then(([, c, z]) => {
     zl = z; coast = L.geoJSON(c, {pane: 'land', interactive: false, renderer: L.canvas({pane: 'land', padding: .4}), style: landLook}).addTo(map);
     if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
     zones(); arrows(); map.on('zoomend', arrows);

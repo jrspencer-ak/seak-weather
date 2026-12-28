@@ -1,4 +1,4 @@
-/* Shared by every page: data loading, formatting, tables and plots. */
+/* Shared by every page of both areas: data loading, formatting, tables and plots. */
 const S = {};
 {
   const TZ = 'America/Juneau';
@@ -41,21 +41,10 @@ const S = {};
   const tideUrl = id => `https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=${encodeURIComponent(id)}`;
   const pointUrl = s => `https://forecast.weather.gov/MapClick.php?lat=${s.lat}&lon=${s.lon}`;
 
-  /* ---------- regions ----------
-     at: center used for distances. r: miles that count as near. zones, tide, town: what shows first.
-     first: station groups to list before the others. */
-  const REGIONS = {
-    'Craig': {at: [55.476, -133.15], r: 30, zones: ['PKZ641', 'PKZ036'], tide: '9450551', town: 'Craig'},
-    'Haines/Skagway': {at: [59.3, -135.4], r: 30, zones: ['PKZ012', 'PKZ013'], tide: '9452435', town: 'Haines'},
-    'Hoonah/Gustavus': {at: [58.25, -135.6], r: 30, zones: ['PKZ021', 'PKZ022', 'PKZ011'], tide: '9452438', town: 'Hoonah'},
-    'Juneau': {at: [58.355, -134.576], r: 22, zones: ['PKZ013', 'PKZ031'], tide: '9452263', town: 'Auke Bay', first: [3, 1]},
-    'Ketchikan': {at: [55.34, -131.65], r: 35, zones: ['PKZ036', 'PKZ641'], tide: '9450460', town: 'Ketchikan'},
-    'Petersburg/Wrangell': {at: [56.64, -132.67], r: 35, zones: ['PKZ034', 'PKZ035', 'PKZ036'], tide: '9451439', town: 'Petersburg'},
-    'Sitka': {at: [57.05, -135.34], r: 35, zones: ['PKZ643', 'PKZ642'], tide: '9451600', town: 'Sitka'},
-    'Yakutat': {at: [59.55, -139.74], r: 40, zones: ['PKZ053', 'PKZ651'], tide: '9453220', town: 'Yakutat'},
-  };
-  const store = (k, v) => { try { if (v) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return v; } };
-  let region = REGIONS[store('region')] ? store('region') : 'Juneau';
+  /* ---------- regions ---------- (listed in area-seak.js and area-pws.js) */
+  const REGIONS = AREA.regions;
+  const store = (k, v) => { try { if (v) localStorage.setItem(AREA.key + k, v); return localStorage.getItem(AREA.key + k); } catch { return v; } };
+  let region = REGIONS[store('region')] ? store('region') : AREA.start;
   const R = () => REGIONS[region];
   const miles = (la, lo) => { const [y, x] = R().at; return Math.hypot((la - y) * 69.2, (lo - x) * 69.2 * Math.cos(y * Math.PI / 180)); };
   // Near means inside the region's radius, topped up to a few places where the coast is sparse.
@@ -143,7 +132,7 @@ const S = {};
     el.innerHTML = pick('tideSel', 'Location', (more.tides ? [...close, ...far] : close).map(x => [x.id, x.name]), tideId) + moreBtn('tides', `More locations (${far.length})`)
       + (v == null || !n ? '<p class="none">No tide prediction is loaded for this place right now.</p>' : `<div class="now"><span class="big">${v.toFixed(1)} ft</span><span>${n[2] === 'H' ? 'Rising' : 'Falling'}. ${n[2] === 'H' ? 'High' : 'Low'} ${n[1]} ft at ${esc(clock(n[0]))}</span></div>`)
       + '<div class="curve"></div>' + (s.note ? `<p class="src">${esc(s.note)}</p>` : '')
-      + (S.d.gauge && ['9452263', '9452210'].includes(s.id) ? `<p class="src">Measured at the downtown Juneau gauge: <b>${S.d.gauge.ft} ft</b> at ${esc(dayClock(S.d.gauge.t))}. Wind and pressure can push real water levels off the prediction.</p>` : '')
+      + (S.d.gauge && AREA.gauge.tides.includes(s.id) ? `<p class="src">Measured at the ${AREA.gauge.name} gauge: <b>${S.d.gauge.ft} ft</b> at ${esc(dayClock(S.d.gauge.t))}. Wind and pressure can push real water levels off the prediction.</p>` : '')
       + '<div class="days"></div>' + `<p class="src">Predicted heights above MLLW. ${link(tideUrl(s.id), 'View source: NOAA tides')}</p>`;
     $('select', el).onchange = e => { tideId = e.target.value; tides(el); refreshHints(); };
     onMore(el, e => { tides(e); refreshHints(); });
@@ -162,9 +151,9 @@ const S = {};
   const when = s => s.replace(/\bearly in the (morning|afternoon|evening)\b/gi, (_, a) => 'early ' + PART[a.toLowerCase()]).replace(/\blate in the (morning|afternoon|evening)\b/gi, (_, a) => 'late ' + PART[a.toLowerCase()])
     .replace(/\bin the (morning|afternoon|evening)\b/gi, (_, a) => 'in ' + PART[a.toLowerCase()]);
   const PART = {morning: 'AM', afternoon: 'PM', evening: 'eve'};
-  const shortWind = s => when(s || '').replace(/,?\s+(?:then\s+)?becoming\s+/gi, ', then ').replace(/,?\s+(?:then\s+)?(?:increasing|building|rising)\s+to\s+/gi, ', up to ').replace(/,?\s+(?:then\s+)?(?:diminishing|decreasing|subsiding|easing)\s+to\s+/gi, ', down to ')
-    .replace(/, except (\d+ ft) near ocean entrances/gi, ', $1 near entrances').replace(/near ocean entrances/gi, 'near entrances').replace(/\b(\d+ ft) or less/gi, '≤$1').replace(/(\d) (kt|ft)\b/g, '$1\u00a0$2');
-  const shortTown = s => shortWind((s || '').replace(/ mph/g, '')).replace(/\b(north|south)(east|west)?\b|\b(east|west)\b/gi, m => ({north: 'N', south: 'S', east: 'E', west: 'W', northeast: 'NE', northwest: 'NW', southeast: 'SE', southwest: 'SW'})[m.toLowerCase()]).replace(/\baround (\d)/g, '$1').replace(/(\d+) to (\d+)/g, '$1-$2');
+  const shortWind = s => when(s || '').replace(/(?!^)\bVariable\b/g, 'variable').replace(/,?\s+(?:then\s+)?becoming\s+/gi, ', then ').replace(/,?\s+(?:then\s+)?(?:increasing|building|rising)\s+to\s+/gi, ', up to ').replace(/,?\s+(?:then\s+)?(?:diminishing|decreasing|subsiding|easing)\s+to\s+/gi, ', down to ')
+    .replace(/\b(variable) less than (\d+)/gi, '$1 <$2').replace(/, except (\d+ ft) near ocean entrances/gi, ', $1 near entrances').replace(/near ocean entrances/gi, 'near entrances').replace(/\b(\d+ ft) or less/gi, '≤$1').replace(/(\d) (kt|ft)\b/g, '$1\u00a0$2');
+  const shortTown = s => shortWind((s || '').replace(/ mph/g, '').replace(/,? with gusts as high as \d+/gi, '')).replace(/\b(north|south)(east|west)?\b|\b(east|west)\b/gi, m => ({north: 'N', south: 'S', east: 'E', west: 'W', northeast: 'NE', northwest: 'NW', southeast: 'SE', southwest: 'SW'})[m.toLowerCase()]).replace(/\baround (\d)/g, '$1').replace(/(\d+) to (\d+)/g, '$1-$2');
   // "Rain showers and snow showers" becomes "rain or snow". Heavy, chance and freezing are always kept.
   function shortWx(s) {
     const t = when(s || '').replace(/\b(rain|snow) showers?\b/gi, '$1').replace(/\bsnow (?:with|and|or) rain\b|\brain (?:with|and|or) snow\b/gi, 'rain or snow').replace(/thunderstorms?/gi, 'T-storms').replace(/\bchance of\b/gi, 'chance');
@@ -191,7 +180,7 @@ const S = {};
     const [home, far] = zonesBy();
     el.innerHTML = `<div class="zones">${home.map(z => zoneHtml(z)).join('')}</div>${moreBtn('marine', `More zones (${far.length})`)}`
       + (more.marine ? pick('zoneSel', 'Other zones', [['all', 'All, closest first'], ...far.map(z => [z.id, z.name])], zoneSel) + `<div class="zones">${far.filter(z => zoneSel === 'all' || z.id === zoneSel).map(z => zoneHtml(z)).join('')}</div>` : '')
-      + `<p class="src">Wind and gusts in knots. Colors follow the strongest wind in each period. The % is the highest hourly chance at one NWS forecast point in the zone.${S.d.preview ? ' In this preview, only Stephens Passage has the % loaded.' : ''}</p>`;
+      + `<p class="src">Wind and gusts in knots. Colors follow the strongest wind in each period. The % is the highest hourly chance at one NWS forecast point in the zone.${S.d.preview ? ' Most % values are not loaded in this preview.' : ''}</p>`;
     if (more.marine) $('select', el).onchange = e => { zoneSel = e.target.value; marine(el); };
     onMore(el, marine);
   }
@@ -208,7 +197,7 @@ const S = {};
     const grouped = list => { const sea = list.filter(x => !x.town), town = list.filter(x => x.town); return [...new Set(sea.map(x => x.group))].sort((a, b) => rank(a) - rank(b)).map(g => head(S.d.groups[g]) + sea.filter(x => x.group === g).map(row).join('')).join('') + (town.length ? head('Harbors, airports and towns') + town.map(row).join('') : ''); };
     const table = list => `<table class="stn"><thead><tr><th>Station</th><th>Wind (kt)</th><th>Gust (kt)</th><th>Air °F</th></tr></thead><tbody>${grouped(list)}</tbody></table>`;
     el.innerHTML = table(close) + moreBtn('stations', `More stations (${far.length})`) + (more.stations ? table(far) : '')
-      + `<p class="src">Open water stations come first, closest to ${esc(region)}. Each name opens its official page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="map.html">wind map</a> for the past 24 hours and forecast.</p>`;
+      + `<p class="src">Open water stations come first, closest to ${esc(region)}. Each name opens its official page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="${AREA.pages}map.html">wind map</a> for the past 24 hours and forecast.</p>`;
     onMore(el, stations);
   }
 
@@ -227,12 +216,12 @@ const S = {};
     const w = S.d.towns.find(x => x.name === townSel) || S.d.towns[0], t = now();
     el.innerHTML = pick('townSel', 'Community', (more.land ? [...close, ...far] : close).map(x => [x.name, x.name]), w.name) + moreBtn('land', `More communities (${far.length})`) + w.alerts.map(a => `<span class="alert ${sev(a.name)}">${link(a.url, a.name)}</span>`).join('') + '<div class="hourly"></div>'
       + (w.periods.length ? `<table><thead><tr><th>Period</th><th>Temp</th><th>Wind (mph)</th><th>Gust</th><th>Precip</th></tr></thead><tbody>${w.periods.map((p, i) => `<tr><td>${esc(p.name)}<small>${esc(p.wx)}</small>${snowText(w, i) ? `<small class="snow">${snowText(w, i)}</small>` : ''}</td><td>${p.label === 'High' ? 'High' : 'Low'} ${p.temp}°</td><td>${p.wind ? esc(shortTown(p.wind)) : '–'}</td><td>${p.gust ?? '–'}</td><td>${p.pop != null ? p.pop + '%' : '–'}</td></tr>`).join('')}</tbody></table><details class="txt"><summary>Full NWS wording</summary>${w.periods.map(p => `<p><b>${esc(p.name)}.</b> ${esc(p.text)}</p>`).join('')}</details>`
-        : `<p class="none">${S.d.preview ? 'Not loaded in this preview. Auke Bay, Haines and Sitka have real data; the live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
+        : `<p class="none">${S.d.preview ? 'Not loaded in this preview. The live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
       + `<p class="src">${w.made ? `Forecast made ${esc(full(Date.parse(w.made) / 1000))}. ` : ''}${link(w.url, 'View source: NWS forecast page')} &nbsp; ${link('https://www.weather.gov/aprfc/snowlvl', 'NWS Alaska snow level maps')}</p>`;
     $('select', el).onchange = e => { townSel = e.target.value; land(el); refreshHints(); };
     onMore(el, e => { land(e); refreshHints(); });
     const h = w.hourly.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), box = $('.hourly', el);
-    if (h.length < 3) { if (w.periods.length && S.d.preview) box.innerHTML = '<p class="none">Hourly plots are only loaded for Auke Bay in this preview.</p>'; return; }
+    if (h.length < 3) { if (w.periods.length && S.d.preview) box.innerHTML = '<p class="none">Hourly plots are not loaded for this town in the preview.</p>'; return; }
     const t0 = h[0][0], t1 = h[h.length - 1][0], at = k => near(h, k);
     plot(box, {title: 'Temperature (°F)', h: 140, t0, t1, freeze: true, series: [{pts: h.map(r => [r[0], r[5]])}], read: k => `${esc(dayClock(at(k)[0]))}: ${at(k)[5]}°F`});
     plot(box, {title: 'Chance of rain or snow (%)', h: 120, t0, t1, min: 0, max: 100, series: [{kind: 'bars', pts: h.map(r => [r[0], r[4]])}], read: k => `${esc(dayClock(at(k)[0]))}: ${at(k)[4] ?? '–'}%${at(k)[6] ? ` ${esc(at(k)[6])}` : ''}`});
@@ -272,7 +261,7 @@ const S = {};
   const refreshHints = () => document.querySelectorAll('[data-hint]').forEach(e => { e.textContent = hint[e.dataset.hint](); });
   // Same sections in the same order everywhere. Phones start closed, desktop starts open.
   function build(view) {
-    $('#main').innerHTML = PARTS.map(([id, name]) => `<details class="menu" id="${id}"><summary>${name}<small data-hint="${id}"></small></summary><div class="body"></div></details>`).join('') + '<p><a class="btn" href="map.html">Open the wind map</a></p>';
+    $('#main').innerHTML = PARTS.map(([id, name]) => `<details class="menu" id="${id}"><summary>${name}<small data-hint="${id}"></small></summary><div class="body"></div></details>`).join('') + '<p><a class="btn" href="' + AREA.pages + 'map.html">Open the wind map</a></p>';
     for (const [id, , fn] of PARTS) { const d = $('#' + id); d.addEventListener('toggle', () => { if (d.open) fn($('.body', d)); }); if (view === 'desktop') d.open = true; }
     refreshHints();
   }
@@ -281,14 +270,14 @@ const S = {};
     for (const [id, , fn] of PARTS) if ($('#' + id).open) fn($('#' + id + ' .body'));
   }
   async function load() {
-    const r = await fetch('data/latest.json?t=' + Math.floor(Date.now() / 60000)); if (!r.ok) throw new Error(r.status);
+    const r = await fetch(AREA.data + 'latest.json?t=' + Math.floor(Date.now() / 60000)); if (!r.ok) throw new Error(r.status);
     S.d = await r.json();
     const u = $('#updated'), n = $('#notice'), age = Date.now() / 1000 - S.d.made;
     u.textContent = S.d.preview ? `Preview from ${full(S.d.made)}` : `Updated ${full(S.d.made)}`;
     if (n) { n.hidden = !(S.d.preview || age > 5400); n.textContent = S.d.preview ? 'Preview only. These numbers are a snapshot and do not update. Do not use them for a trip.' : `Data has not updated since ${full(S.d.made)}. Check the source links for current conditions.`; }
     return S.d;
   }
-  const remember = v => { try { if (v) localStorage.setItem('view', v); return localStorage.getItem('view'); } catch { return v; } };
+  const remember = v => { try { if (v) localStorage.setItem(AREA.key + 'view', v); return localStorage.getItem(AREA.key + 'view'); } catch { return v; } };
   const setRegion = name => {
     region = name; store('region', name); for (const k in more) delete more[k];
     tideId = R().tide; townSel = R().town; zoneSel = 'all';
@@ -300,7 +289,8 @@ const S = {};
     const view = want === 'auto' ? (innerWidth < 821 ? 'mobile' : 'desktop') : want;
     document.body.dataset.layout = view; remember(want === 'auto' ? 'index' : view);
     regionSelect(() => { if (S.d) paint(view); });
-    const sw = $('.switch'); sw.textContent = view === 'mobile' ? 'Desktop version' : 'Mobile version'; sw.href = view === 'mobile' ? 'desktop.html' : 'mobile.html';
+    const sw = $('.switch'); sw.textContent = view === 'mobile' ? 'Desktop version' : 'Mobile version'; sw.href = AREA.pages + (view === 'mobile' ? 'desktop.html' : 'mobile.html');
+    const o = $('.other'); if (o) { o.textContent = AREA.other.name; o.href = AREA.other.page + '.html'; }
     load().then(() => build(view)).catch(() => { $('#updated').textContent = 'The data could not be loaded. Check your connection and reload.'; });
     let busy = false;
     const again = () => { if (document.hidden || busy || !S.d || document.activeElement?.tagName === 'SELECT') return; const was = S.d.made; busy = true; load().then(() => { if (S.d.made !== was) paint(view); else refreshHints(); }).catch(() => {}).finally(() => { busy = false; }); };

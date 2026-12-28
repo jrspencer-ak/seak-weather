@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PWS wind map</title>
+<meta name="claude:search" content="Map of Prince William Sound with a wind arrow at each weather station, colored by wind speed, and outlined marine forecast zones. Tap an arrow for readings and forecast.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3dfa2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/leaflet.css">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="mapbody">
+<div class="mapbar"><a class="btn" id="back" href="pws.html">Back</a><select id="regionSel" aria-label="Region"></select><span id="updated">Loading</span></div>
+<div id="map"></div>
+<button type="button" id="whole">Whole area</button>
+<div id="legend" aria-label="Wind speed color scale"></div>
+<section id="panel" hidden aria-live="polite"></section>
+<script src="assets/leaflet.js"></script>
+<script src="assets/area-pws.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/map.js"></script>
+</body>
+</html>

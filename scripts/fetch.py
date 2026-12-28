@@ -41,6 +41,16 @@ def get(url, limit=None, tries=3):
             time.sleep(2 * (i + 1))
 
 
+_shared = {}
+
+
+def once(url):
+    """Lists that cover every area are downloaded a single time per run."""
+    if url not in _shared:
+        _shared[url] = get(url)
+    return _shared[url]
+
+
 def load(path, default):
     try:
         return json.loads(Path(path).read_text())
@@ -224,7 +234,7 @@ def split_period(text):
                 s = s[:m.start()]
             r["wind"].append(re.sub(r"\s+winds?\b", "", s))
         else:
-            r["wx"].append(s)
+            r["wx"].append(re.sub(r"^and ", "", s).capitalize() if s.startswith("and ") else s)
     top = [int(x) for x in re.findall(r"(\d+)(?= kt| to \d+ kt)", " ".join(r["wind"]))]
     gst = [int(x) for x in re.findall(r"(\d+)(?= kt)", " ".join(r["gust"]))]
     d = re.search(r"\b(NE|NW|SE|SW|N|E|S|W)\b", " ".join(r["wind"]))
@@ -287,6 +297,9 @@ def add_precip_chance(zone, hourly, now):
                 a, b = d + timedelta(hours=18), d + timedelta(hours=30)
             else:
                 a, b = d + timedelta(hours=6), d + timedelta(hours=18 if has_night else 30)
+                m = re.search(r"(?:THROUGH|AND) (MON|TUE|WED|THU|FRI|SAT|SUN)", n)
+                if m:
+                    b = a + timedelta(days=(days.index(m.group(1)) - d.weekday()) % 7 + 1)
         v = [h[4] for h in hourly if a.timestamp() <= h[0] < b.timestamp() and h[4] is not None]
         if v:
             p["pop"] = max(v)
@@ -476,16 +489,16 @@ def attempt(label, fn, fallback=None):
         return fallback
 
 
-def main():
+def area():
     now = int(time.time())
     old = load(DATA / "latest.json", {})
     if old.get("preview"):
         old = {}
 
     # Stations
-    xml_text = attempt("station list", lambda: get("https://www.ndbc.noaa.gov/activestations.xml"))
+    xml_text = attempt("station list", lambda: once("https://www.ndbc.noaa.gov/activestations.xml"))
     stations = attempt("station list", lambda: discover_stations(xml_text)) or discover_stations(None)
-    obs = attempt("latest readings", lambda: parse_latest_obs(get("https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt")), {})
+    obs = attempt("latest readings", lambda: parse_latest_obs(once("https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt")), {})
     prev = {s["id"]: s for s in old.get("stations", [])}
     metars = airports()
     for aid, name in CFG["airports"]:
@@ -573,10 +586,10 @@ def main():
         tides = list(ex.map(tide, CFG["tides"]))
 
     def gauge():
-        d = json.loads(get(f"{TIDE_API}&product=water_level&station=9452210&date=latest"))["data"][0]
+        d = json.loads(get(f"{TIDE_API}&product=water_level&station={CFG.get("gauge", ["9452210"])[0]}&date=latest"))["data"][0]
         t = datetime.strptime(d["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
         return dict(t=int(t.timestamp()), ft=round(float(d["v"]), 1))
-    juneau = attempt("Juneau gauge", gauge) or old.get("gauge")
+    level = attempt("tide gauge", gauge) or old.get("gauge")
 
     # Towns
     old_w = {w["name"]: w for w in old.get("towns", [])}
@@ -597,19 +610,39 @@ def main():
 
     snow = attempt("snow", lambda: get_snow(now)) or old.get("mountain", [])
     shapes = load(DATA / "zones.json", {})
-    shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / "assets" / "zones_approx.json", {})
+    shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / CFG.get("outlines", "assets/zones_approx.json"), {})
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
     save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, zones=zones,
-                                    tides=tides, gauge=juneau, towns=towns, mountain=snow, problems=len(errors),
+                                    tides=tides, gauge=level, towns=towns, mountain=snow, problems=len(errors),
                                     snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
 
     for e in errors:
         print("WARN", e)
     good = [bool(obs), any(z["periods"] for z in zones), any(t["hilo"] for t in tides), any(w["periods"] for w in towns)]
     print(f"stations {len(stations)}  current readings {sum(1 for s in stations if s['now'])}  warnings {len(errors)}")
-    if not any(good):
+    return any(good)
+
+
+def main():
+    """config.json is Southeast. Each other config-*.json is one more area with its own page."""
+    global CFG, DATA
+    home, ok = (CFG, DATA), {}
+    for f in [None] + sorted((ROOT / "scripts").glob("config-*.json")):
+        try:
+            if f:
+                CFG = json.loads(f.read_text())
+                DATA = home[1].parent / CFG["data"]
+            name = CFG.get("name", "Southeast")
+            errors.clear()
+            print("==", name)
+            ok[name] = area()
+        except Exception as e:                      # noqa: BLE001  one area must not stop the others
+            print("WARN area failed:", f, e)
+        finally:
+            CFG, DATA = home
+    if not any(ok.values()):
         sys.exit("Every source failed. Not publishing.")
 
 
