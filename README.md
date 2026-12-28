@@ -1,6 +1,6 @@
-# SEAK marine weather
+# Southeast Marine Weather
 
-Marine zone forecasts, station readings, tides, town forecasts and a wind map for northern Southeast Alaska.
+Marine zone forecasts, station readings, tides, town forecasts and a wind map for Southeast Alaska.
 
 ## Put it online
 

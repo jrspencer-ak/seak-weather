@@ -1,11 +1,13 @@
 /* Wind map: one arrow per station, forecast zones underneath, details in a panel. */
 {
-  const {$, esc, clock, full, dayClock, link, color, card, r0, inHg, fresh, sev, now} = S;
+  const {$, esc, clock, full, dayClock, link, color, card, r0, fresh, sev, now} = S;
   const v = S.remember(); $('#back').href = v === 'mobile' ? 'mobile.html' : v === 'desktop' ? 'desktop.html' : 'index.html';
   const css = n => getComputedStyle(document.body).getPropertyValue(n);
-  const map = L.map('map', {zoomControl: false, minZoom: 6, maxZoom: 13, zoomSnap: .5, maxBounds: [[55.6, -140.2], [60, -131.2]], maxBoundsViscosity: .8});
-  const HOME = [[58.03, -135.15], [58.6, -133.98]], ALL = [[57.0, -136.7], [59.5, -133.6]]; map.fitBounds(HOME);
-  let wide = false; $('#whole').onclick = e => { wide = !wide; map.fitBounds(wide ? ALL : HOME); e.target.textContent = wide ? 'Juneau area' : 'Whole area'; };
+  const map = L.map('map', {zoomControl: false, minZoom: 5, maxZoom: 13, zoomSnap: .5, maxBounds: [[53, -145], [61.5, -127]], maxBoundsViscosity: .8});
+  const ALL = [[54.7, -140.2], [59.9, -130.6]], home = () => { const {at: [y, x], r} = S.region(), d = Math.max(.28, r * .0125); return [[y - d, x - d * 2], [y + d, x + d * 2]]; };
+  let wide = false; const whole = $('#whole'), label = () => { whole.textContent = wide ? 'My region' : 'Whole area'; };
+  map.fitBounds(home()); whole.onclick = () => { wide = !wide; map.fitBounds(wide ? ALL : home()); label(); };
+  S.regionSelect(() => { wide = false; label(); map.fitBounds(home()); panel.hidden = true; });
   L.control.zoom({position: 'topright'}).addTo(map); map.attributionControl.setPrefix('Leaflet').addAttribution('Coastline: GSHHG');
   for (const [n, z] of [['zones', 350], ['land', 360], ['names', 610]]) map.createPane(n).style.zIndex = z;
   map.getPane('land').style.pointerEvents = 'none'; map.getPane('names').style.pointerEvents = 'none';
@@ -15,7 +17,7 @@
   let coast, marks = [], layer = L.layerGroup().addTo(map), zoneLayers = [], zl;
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => coast?.setStyle(landLook()));
 
-  const TOWNS = [['Juneau', 58.3, -134.42, 0], ['Haines', 59.236, -135.445, 0], ['Skagway', 59.458, -135.31, 0], ['Sitka', 57.053, -135.33, 0], ['Hoonah', 58.11, -135.44, 0], ['Angoon', 57.503, -134.58, 0], ['Gustavus', 58.413, -135.737, 8], ['Pelican', 57.96, -136.227, 8], ['Tenakee Springs', 57.78, -135.219, 8], ['Elfin Cove', 58.194, -136.343, 9], ['Kake', 56.976, -133.947, 0], ['Petersburg', 56.812, -132.956, 0]];
+  const TOWNS = [['Juneau', 58.3, -134.42, 0], ['Haines', 59.236, -135.445, 0], ['Skagway', 59.458, -135.31, 0], ['Sitka', 57.053, -135.33, 0], ['Hoonah', 58.11, -135.44, 0], ['Angoon', 57.503, -134.58, 0], ['Gustavus', 58.413, -135.737, 8], ['Pelican', 57.96, -136.227, 8], ['Tenakee Springs', 57.78, -135.219, 8], ['Elfin Cove', 58.194, -136.343, 9], ['Kake', 56.976, -133.947, 0], ['Petersburg', 56.812, -132.956, 0], ['Wrangell', 56.471, -132.377, 0], ['Ketchikan', 55.342, -131.646, 0], ['Craig', 55.476, -133.148, 0], ['Yakutat', 59.547, -139.727, 0], ['Metlakatla', 55.129, -131.572, 8], ['Hydaburg', 55.205, -132.824, 8], ['Thorne Bay', 55.688, -132.522, 8], ['Port Alexander', 56.248, -134.647, 8]];
   const names = L.layerGroup().addTo(map);
 
   /* ---------- panel ---------- */
@@ -25,7 +27,7 @@
   const rows = (list, gap) => { const out = []; let last = -1e12; for (const r of list) if (r[0] - last >= gap - 60) { out.push(r); last = r[0]; } return out; };
   async function station(s) {
     openId = s.id; const n = s.now, ok = fresh(n);
-    show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts"><div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div><div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div><div><b>${inHg(n.pres)}</b>Pressure, in</div>${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
+    show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts"><div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div><div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div>${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
 <p class="src">${n ? `${ok ? 'Read' : '<b>Old reading,</b> from'} ${esc(full(n.t))}. ` : ''}${link(S.stationUrl(s.id), 'View source: NDBC station page')}</p></details><div class="wp"></div><div class="more"><p class="none">Loading history and forecast</p></div>`);
     let d; try { const r = await fetch(`data/stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { if (openId === s.id) $('.more', panel).innerHTML = '<p class="none">History and forecast could not be loaded.</p>'; return; }
     if (openId !== s.id) return;
@@ -46,9 +48,9 @@
     const shape = !n.wind || n.dir == null ? `<circle cx="22" cy="22" r="8" fill="${c}" stroke="#14222c"/>` : `<path transform="rotate(${n.dir + 180} 22 22)" d="M22 7 32 22H26V36H18V22H12Z" fill="${c}" stroke="#14222c" stroke-width="1.2"/>`;
     return L.divIcon({className: 'st', iconSize: [44, 44], html: `<svg width="44" height="44"><circle cx="22" cy="22" r="19" fill="rgba(255,255,255,.72)" stroke="${g}" stroke-width="4.5"/>${shape}</svg>${more ? `<b>+${more}</b>` : ''}`});
   };
-  function arrows() {                       // where stations crowd together, the windiest one shows and the rest become dots
+  function arrows() {                       // where stations crowd together, open water beats town, then the windiest shows and the rest become dots
     layer.clearLayers(); names.clearLayers(); const z = map.getZoom(), shown = [];
-    const list = [...S.d.stations].sort((a, b) => (fresh(b.now) ? b.now.wind ?? -1 : -2) - (fresh(a.now) ? a.now.wind ?? -1 : -2));
+    const has = s => fresh(s.now) && s.now.wind != null, list = [...S.d.stations].sort((a, b) => has(b) - has(a) || (a.town ? 1 : 0) - (b.town ? 1 : 0) || (has(a) ? b.now.wind - a.now.wind : 0));
     for (const s of list) { const p = map.latLngToLayerPoint([s.lat, s.lon]), hit = z < 13 && shown.find(q => q.p.distanceTo(p) < 38); if (hit) hit.n++; else shown.push({s, p, n: 0}); }
     const top = new Map(shown.map(q => [q.s.id, q.n]));
     for (const s of [...list].reverse()) {

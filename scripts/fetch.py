@@ -76,7 +76,7 @@ def c_to_f(s):
 def discover_stations(xml_text):
     """Every NDBC station inside the area, so new ones show up on their own."""
     b, known = CFG["bbox"], CFG["stations"]
-    out = [dict(id=i, name=n, lat=la, lon=lo, group=g) for i, n, la, lo, g in known]
+    out = [dict(id=i, name=n, lat=la, lon=lo, group=g, town=t) for i, n, la, lo, g, t in known]
     ids = {s["id"] for s in out}
     if not xml_text:
         return out
@@ -87,7 +87,7 @@ def discover_stations(xml_text):
         if b["lat_min"] <= la <= b["lat_max"] and b["lon_min"] <= lo <= b["lon_max"]:
             near = min(known, key=lambda s: (s[2] - la) ** 2 + ((s[3] - lo) * 0.53) ** 2)
             name = re.sub(r",?\s*(AK|Alaska)\s*$", "", el.get("name", sid)).strip()
-            out.append(dict(id=sid, name=name, lat=la, lon=lo, group=near[4]))
+            out.append(dict(id=sid, name=name, lat=la, lon=lo, group=near[4], town=0))
     return out
 
 
@@ -233,7 +233,7 @@ UNITS = {"km_h-1": lambda v: v * 0.539957, "m_s-1": lambda v: v * 1.943844, "kt"
          "degC": lambda v: v * 9 / 5 + 32, "degF": lambda v: v, "percent": lambda v: v,
          "degree_(angle)": lambda v: v, "m": lambda v: v * 3.28084}
 GRID_KINDS = dict(windDirection=("degree_(angle)",), windSpeed=("km_h-1", "m_s-1", "kt"), windGust=("km_h-1", "m_s-1", "kt"),
-                  probabilityOfPrecipitation=("percent",), temperature=("degC", "degF"), waveHeight=("m",))
+                  probabilityOfPrecipitation=("percent",), temperature=("degC", "degF"), waveHeight=("m",), snowLevel=("m",))
 
 
 def span(valid):
@@ -256,7 +256,7 @@ def describe(value):
 
 
 def parse_grid(obj, now, days=7):
-    """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft]."""
+    """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft, snow level ft]."""
     p, cols = obj["properties"], {}
     for name, allowed in GRID_KINDS.items():
         layer = p.get(name) or {}
@@ -278,7 +278,7 @@ def parse_grid(obj, now, days=7):
         t, n = span(v["validTime"])
         for k in range(n):
             wx[t + 3600 * k] = describe(v["value"])
-    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t)]
+    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t), cols["snowLevel"].get(t)]
             for t in sorted(cols["windSpeed"]) if now - 7200 <= t < now + days * 86400]
     if not rows:
         raise ValueError("the grid data has no current hours")
@@ -305,7 +305,7 @@ def parse_hourly(obj):
             rows.append([int(t), v("windDirection"),
                          None if w is None else round(w * to_kt, 1),
                          None if g is None else round(g * to_kt, 1),
-                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else "", v("significantWaveHeight")])
+                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else "", v("significantWaveHeight"), None])
     if not rows:
         raise ValueError("no hourly rows")
     return dict(made=obj.get("creationDate"), rows=rows)
@@ -320,7 +320,7 @@ def parse_town(obj):
         txt = (d["text"][i] or "").strip()
         w = WINDS.search(txt)
         g = re.search(r"gust(?:s|ing)?(?: as high as| up to| to)? (\d+) mph", txt)
-        out.append(dict(name=name, label=t["tempLabel"][i], temp=num(d["temperature"][i]), pop=num(d["pop"][i]),
+        out.append(dict(name=name, start=int(datetime.fromisoformat(t["startValidTime"][i]).timestamp()), label=t["tempLabel"][i], temp=num(d["temperature"][i]), pop=num(d["pop"][i]),
                         wx=d["weather"][i], wind=re.sub(r"\s+winds?\b", "", w.group(1)).strip() if w else None,
                         gust=int(g.group(1)) if g else None, text=txt))
     hz = [dict(name=n, url=html.unescape(u)) for n, u in zip(d.get("hazard") or [], d.get("hazardUrl") or [])]
@@ -378,7 +378,7 @@ def polygons(g):
 
 
 def zone_outlines(old):
-    if old.get("official"):
+    if old.get("official") and all(z[0] in old["zones"] for z in CFG["zones"]):
         return old
 
     def one(z):
@@ -414,7 +414,7 @@ def main():
     prev = {s["id"]: s for s in old.get("stations", [])}
 
     # Point forecasts are shared between stations that sit on the same spot
-    cache = load(DATA / "grid_cache.json", {})
+    cache = load(DATA / "grid_cache3.json", {})
     grids = load(DATA / "grids.json", {})
 
     def hourly(la, lo):
@@ -477,13 +477,14 @@ def main():
     day0 = datetime.fromtimestamp(now, timezone.utc) - timedelta(days=1)
 
     def tide(t):
-        tid, name, note = t
+        tid, name, note, la, lo = t
+        place = dict(name=name, note=note, lat=la, lon=lo)
         was = old_t.get(tid)
         if was and now - was.get("got", 0) < 6 * 3600:
-            return {**was, "name": name, "note": note}
+            return {**was, **place}
         r = attempt(f"tide {name}", lambda: parse_tides(json.loads(get(
             f"{TIDE_API}&product=predictions&interval=hilo&station={tid}&begin_date={day0:%Y%m%d}&end_date={day0 + timedelta(days=9):%Y%m%d}"))))
-        return dict(id=tid, name=name, note=note, hilo=r, got=now) if r else (was or dict(id=tid, name=name, note=note, hilo=[]))
+        return dict(id=tid, hilo=r, got=now, **place) if r else {**(was or dict(id=tid, hilo=[])), **place}
     with ThreadPoolExecutor(4) as ex:
         tides = list(ex.map(tide, CFG["tides"]))
 
@@ -499,7 +500,7 @@ def main():
     def town(w):
         name, la, lo = w
         was = old_w.get(name)
-        if was and was.get("periods") and now - was.get("got", 0) < FORECAST_MAX_AGE:
+        if was and was.get("periods") and "start" in was["periods"][0] and now - was.get("got", 0) < FORECAST_MAX_AGE:
             return {**was, "hourly": [x for x in (hourly(la, lo) or {}).get("rows", []) if x[0] < now + 7 * 86400]}
         r = attempt(f"town {name}", lambda: parse_town(json.loads(get(point_url(la, lo, "json")))))
         if not r:
@@ -514,9 +515,10 @@ def main():
     shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / "assets" / "zones_approx.json", {})
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
-    save(DATA / "grid_cache.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
+    save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, zones=zones,
-                                    tides=tides, gauge=juneau, towns=towns, problems=len(errors)))
+                                    tides=tides, gauge=juneau, towns=towns, problems=len(errors),
+                                    snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
 
     for e in errors:
         print("WARN", e)
