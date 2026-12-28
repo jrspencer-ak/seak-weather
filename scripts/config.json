@@ -1,6 +1,6 @@
 {
   "bbox": {"lat_min": 56.7, "lat_max": 59.7, "lon_min": -139.0, "lon_max": -132.5},
-  "station_groups": ["Upper Lynn Canal", "Lower Lynn Canal and Auke Bay", "Juneau and Douglas", "Stephens Passage and Taku", "Icy Strait and outer coast", "Chatham Strait and Sitka"],
+  "station_groups": ["Northern Lynn Canal", "Southern Lynn Canal and Auke Bay", "Juneau and Douglas", "Stephens Passage and Taku", "Icy Strait and outer coast", "Chatham Strait and Sitka"],
   "stations": [
     ["SKDA2", "Skagway Ore Dock", 59.449, -135.331, 0],
     ["SKXA2", "Skagway (Marine Exchange)", 59.448, -135.326, 0],

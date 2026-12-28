@@ -228,8 +228,70 @@ def issued_ts(s):
 
 
 # ---------- NWS point forecasts ----------
+# Main source: api.weather.gov grid data, which states the unit of every value.
+UNITS = {"km_h-1": lambda v: v * 0.539957, "m_s-1": lambda v: v * 1.943844, "kt": lambda v: v,
+         "degC": lambda v: v * 9 / 5 + 32, "degF": lambda v: v, "percent": lambda v: v,
+         "degree_(angle)": lambda v: v, "m": lambda v: v * 3.28084}
+GRID_KINDS = dict(windDirection=("degree_(angle)",), windSpeed=("km_h-1", "m_s-1", "kt"), windGust=("km_h-1", "m_s-1", "kt"),
+                  probabilityOfPrecipitation=("percent",), temperature=("degC", "degF"), waveHeight=("m",))
+
+
+def span(valid):
+    """'2026-12-28T15:00:00+00:00/P1DT3H' gives the start time and the number of hours."""
+    start, dur = valid.split("/")
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:\d+M)?)?", dur)
+    if not m:
+        raise ValueError(f"odd time span {valid}")
+    return int(datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()), int(m.group(1) or 0) * 24 + int(m.group(2) or 0) or 1
+
+
+def describe(value):
+    out = []
+    for w in value or []:
+        if w.get("weather"):
+            words = [w.get("coverage"), w.get("intensity"), w["weather"]]
+            t = " ".join(x.replace("_", " ") for x in words if x and x != "definite")
+            out.append(t)
+    return ", ".join(dict.fromkeys(out)).capitalize()
+
+
+def parse_grid(obj, now, days=7):
+    """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft]."""
+    p, cols = obj["properties"], {}
+    for name, allowed in GRID_KINDS.items():
+        layer = p.get(name) or {}
+        vals, col = layer.get("values") or [], {}
+        if vals:
+            unit = str(layer.get("uom", "")).split(":")[-1]
+            if unit not in allowed:
+                raise ValueError(f"{name} came in an unexpected unit: {unit}")
+            for v in vals:
+                t, n = span(v["validTime"])
+                if v["value"] is not None:
+                    for k in range(n):
+                        col[t + 3600 * k] = round(UNITS[unit](v["value"]), 1)
+        cols[name] = col
+    if not cols["windSpeed"]:
+        raise ValueError("no wind in the grid data")
+    wx = {}
+    for v in (p.get("weather") or {}).get("values") or []:
+        t, n = span(v["validTime"])
+        for k in range(n):
+            wx[t + 3600 * k] = describe(v["value"])
+    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t)]
+            for t in sorted(cols["windSpeed"]) if now - 7200 <= t < now + days * 86400]
+    if not rows:
+        raise ValueError("the grid data has no current hours")
+    return dict(made=p.get("updateTime"), rows=rows)
+
+
 def parse_hourly(obj):
-    """Rows of [t, dir, wind kt, gust kt, chance %, temp F, weather]. The feed is in mph."""
+    """Backup source: the forecast.weather.gov hourly feed, same row layout.
+
+    It does not label units. On land it is mph. For water points it runs low by the
+    knots-to-mph factor against NWS's own graph for the same spot, so it is scaled back up.
+    """
+    to_kt = 1 / MPH_TO_KT if obj.get("location", {}).get("locationType") == "marine" else MPH_TO_KT
     rows = []
     for key in sorted(obj["PeriodNameList"], key=int):
         p = obj.get(obj["PeriodNameList"][key])
@@ -241,9 +303,9 @@ def parse_hourly(obj):
                 return num(a[i]) if i < len(a) else None
             w, g, wx = v("windSpeed"), v("windGust"), p.get("weather") or []
             rows.append([int(t), v("windDirection"),
-                         None if w is None else round(w * MPH_TO_KT, 1),
-                         None if g is None else round(g * MPH_TO_KT, 1),
-                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else ""])
+                         None if w is None else round(w * to_kt, 1),
+                         None if g is None else round(g * to_kt, 1),
+                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else "", v("significantWaveHeight")])
     if not rows:
         raise ValueError("no hourly rows")
     return dict(made=obj.get("creationDate"), rows=rows)
@@ -352,14 +414,21 @@ def main():
     prev = {s["id"]: s for s in old.get("stations", [])}
 
     # Point forecasts are shared between stations that sit on the same spot
-    cache = load(DATA / "points.json", {})
+    cache = load(DATA / "grid_cache.json", {})
+    grids = load(DATA / "grids.json", {})
 
     def hourly(la, lo):
         key = f"{round(la * 50) / 50:.2f},{round(lo * 25) / 25:.2f}"
         hit = cache.get(key)
         if hit and now - hit["got"] < FORECAST_MAX_AGE:
             return hit
-        got = attempt(f"point {key}", lambda: parse_hourly(json.loads(get(point_url(la, lo, "digitalJSON")))))
+        def grid():
+            if key not in grids:
+                grids[key] = json.loads(get(f"https://api.weather.gov/points/{la:.4f},{lo:.4f}"))["properties"]["forecastGridData"]
+            if not grids[key].startswith("https://api.weather.gov/gridpoints/"):
+                raise ValueError("unexpected grid address")
+            return parse_grid(json.loads(get(grids[key])), now)
+        got = attempt(f"grid {key}", grid) or attempt(f"backup {key}", lambda: parse_hourly(json.loads(get(point_url(la, lo, "digitalJSON")))))
         if got:
             got["got"] = now
             cache[key] = got
@@ -431,7 +500,7 @@ def main():
         name, la, lo = w
         was = old_w.get(name)
         if was and was.get("periods") and now - was.get("got", 0) < FORECAST_MAX_AGE:
-            return was
+            return {**was, "hourly": [x for x in (hourly(la, lo) or {}).get("rows", []) if x[0] < now + 7 * 86400]}
         r = attempt(f"town {name}", lambda: parse_town(json.loads(get(point_url(la, lo, "json")))))
         if not r:
             return was or dict(name=name, url=point_url(la, lo), periods=[], alerts=[], hourly=[])
@@ -444,7 +513,8 @@ def main():
     shapes = load(DATA / "zones.json", {})
     shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / "assets" / "zones_approx.json", {})
     save(DATA / "zones.json", shapes)
-    save(DATA / "points.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
+    save(DATA / "grids.json", grids)
+    save(DATA / "grid_cache.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, zones=zones,
                                     tides=tides, gauge=juneau, towns=towns, problems=len(errors)))
 

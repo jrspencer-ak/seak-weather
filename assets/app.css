@@ -31,7 +31,7 @@ label.pick{display:block;font-weight:600;margin:2px 0 12px}
 select{display:block;width:100%;max-width:420px;min-height:46px;margin-top:4px;padding:0 10px;font:16px Barlow,Arial,sans-serif;color:var(--ink);background:var(--shade);border:1px solid var(--line);border-radius:4px}
 h2{font-size:28px;line-height:1.1;margin:0 0 10px}h3{font-size:20px;line-height:1.15;margin:0 0 4px}
 .zone{margin:0 0 24px}.zone:last-child{margin-bottom:4px}
-.stn{table-layout:fixed}.stn th:first-child{width:36%}.stn th:nth-child(2){width:23%}.zone table{table-layout:fixed}.zone th:nth-child(1){width:18%}.zone th:nth-child(2){width:25%}.zone th:nth-child(3){width:16%}.zone th:nth-child(4){width:18%}
+.stn{table-layout:fixed}.stn th:first-child{width:42%}.stn th:nth-child(2){width:25%}.zone table{table-layout:fixed}.zone th:nth-child(1){width:18%}.zone th:nth-child(2){width:25%}.zone th:nth-child(3){width:16%}.zone th:nth-child(4){width:18%}
 .alert{display:block;margin:3px 0;padding:4px 9px;border-radius:3px;font-weight:600;font-size:15px;background:#ffd54a;color:#241a00}
 .alert.gale{background:#c51f36;color:#fff}.alert.storm{background:#5b1a8b;color:#fff}.alert a{color:inherit}
 table{width:100%;border-collapse:collapse;margin:6px 0;font-variant-numeric:tabular-nums}

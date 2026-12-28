@@ -135,11 +135,32 @@ const S = {};
     $('.days', el).innerHTML = `<table><thead><tr><th>Day</th><th>High</th><th>Low</th></tr></thead><tbody>${keys.slice(from, from + 7).map(d => `<tr><td>${esc(d)}</td>${['H', 'L'].map(k => `<td>${days[d].filter(x => x[2] === k).map(x => `${esc(clock(x[0]))}, <b>${x[1].toFixed(1)} ft</b>`).join('<br>') || '–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   }
 
+  /* ---------- shorter wording for the tables ----------
+     The untouched NWS text stays one tap away under "Full NWS wording". */
+  const when = s => s.replace(/\bearly in the (morning|afternoon|evening)\b/gi, (_, a) => 'early ' + PART[a.toLowerCase()]).replace(/\blate in the (morning|afternoon|evening)\b/gi, (_, a) => 'late ' + PART[a.toLowerCase()])
+    .replace(/\bin the (morning|afternoon|evening)\b/gi, (_, a) => 'in ' + PART[a.toLowerCase()]);
+  const PART = {morning: 'AM', afternoon: 'PM', evening: 'eve'};
+  const shortWind = s => when(s || '').replace(/,?\s+(?:then\s+)?becoming\s+/gi, ', then ').replace(/,?\s+(?:then\s+)?(?:increasing|building|rising)\s+to\s+/gi, ', up to ').replace(/,?\s+(?:then\s+)?(?:diminishing|decreasing|subsiding|easing)\s+to\s+/gi, ', down to ')
+    .replace(/, except (\d+ ft) near ocean entrances/gi, ', $1 near entrances').replace(/near ocean entrances/gi, 'near entrances').replace(/\b(\d+ ft) or less/gi, '≤$1').replace(/(\d) (kt|ft)\b/g, '$1\u00a0$2');
+  const shortTown = s => shortWind((s || '').replace(/ mph/g, '')).replace(/\b(north|south)(east|west)?\b|\b(east|west)\b/gi, m => ({north: 'N', south: 'S', east: 'E', west: 'W', northeast: 'NE', northwest: 'NW', southeast: 'SE', southwest: 'SW'})[m.toLowerCase()]).replace(/\baround (\d)/g, '$1').replace(/(\d+) to (\d+)/g, '$1-$2');
+  // "Rain showers and snow showers" becomes "rain or snow". Heavy, chance and freezing are always kept.
+  function shortWx(s) {
+    const t = when(s || '').replace(/\b(rain|snow) showers?\b/gi, '$1').replace(/\bsnow (?:with|and|or) rain\b|\brain (?:with|and|or) snow\b/gi, 'rain or snow').replace(/thunderstorms?/gi, 'T-storms').replace(/\bchance of\b/gi, 'chance');
+    const out = [];
+    for (const seg of t.split(/,\s*then\s+|;\s*|,\s*/i).filter(Boolean)) {
+      const m = /^(.*?)\s*\b((?:early|late|in|through|until|after|before)\b.*)?$/i.exec(seg.trim()), what = (m[1] || seg).trim(), at = m[2] || '', prev = out[out.length - 1];
+      if (prev && prev.what.toLowerCase() === what.toLowerCase()) { if (!prev.at || !at) prev.at = ''; else if (/^early (AM|PM|eve)$/.test(prev.at) && at === 'in ' + prev.at.slice(6)) prev.at = at; else if (prev.at !== at) prev.at += ' and ' + at; }
+      else out.push({what, at});
+    }
+    const line = out.map(o => (o.what + ' ' + o.at).trim()).join(', then ').toLowerCase().replace(/\bam\b/g, 'AM').replace(/\bpm\b/g, 'PM').replace(/\bt-storms/g, 'T-storms');
+    return line && line[0].toUpperCase() + line.slice(1);
+  }
+
   /* ---------- marine zones ---------- */
   function zoneHtml(z, title = true) {
     const late = z.expires && now() > z.expires;
     return `<section class="zone">${title ? `<h3>${esc(z.name)}</h3>` : ''}${z.alerts.map(a => `<span class="alert ${sev(a)}">${esc(a)}</span>`).join('')}${late ? '<span class="alert">This forecast has expired. Check the source.</span>' : ''}`
-      + (z.periods.length ? `<table><thead><tr><th>Period</th><th>Wind</th><th>Gust</th><th>Seas</th><th>Precip</th></tr></thead><tbody>${z.periods.map(p => `<tr><td>${esc(nice(p.name))}</td><td>${arrow(DEG[p.dir], p.max, 15)} ${esc(p.wind) || '–'}</td><td>${p.gust ? `<i class="sw" style="--c:${color(p.gmax)}"></i> ${esc(p.gust)}` : '–'}</td><td>${esc(p.seas) || '–'}</td><td>${p.pop != null ? `<b>${p.pop}%</b> ` : ''}${esc(p.wx) || (p.pop != null ? '' : '–')}</td></tr>`).join('')}</tbody></table>
+      + (z.periods.length ? `<table><thead><tr><th>Period</th><th>Wind</th><th>Gust</th><th>Seas</th><th>Precip</th></tr></thead><tbody>${z.periods.map(p => `<tr><td>${esc(nice(p.name))}</td><td>${arrow(DEG[p.dir], p.max, 15)} ${esc(shortWind(p.wind)) || '–'}</td><td>${p.gust ? `<i class="sw" style="--c:${color(p.gmax)}"></i> ${esc(shortWind(p.gust))}` : '–'}</td><td>${esc(shortWind(p.seas)) || '–'}</td><td>${p.pop != null ? `<b>${p.pop}%</b> ` : ''}${esc(shortWx(p.wx)) || (p.pop != null ? '' : '–')}</td></tr>`).join('')}</tbody></table>
 <details class="txt"><summary>Full NWS wording</summary>${z.periods.map(p => `<p><b>${esc(nice(p.name))}.</b> ${esc(p.text)}</p>`).join('')}</details>` : '<p class="none">This forecast could not be loaded. Use the source link.</p>')
       + `<p class="src">${z.issued_ts ? `Issued ${esc(full(z.issued_ts))}. ` : ''}${link(zoneUrl(z.id), 'View source: NWS zone page')}</p></section>`;
   }
@@ -159,13 +180,14 @@ const S = {};
     const row = s => {
       const n = s.now, ok = fresh(n);
       const extra = n && ok ? [n.wave != null && `Waves ${n.wave} ft${n.per ? ` at ${r0(n.per)} s` : ''}`, n.water != null && `Water ${r0(n.water)}°F`].filter(Boolean).join(', ') : '';
-      return `<tr><td>${link(stationUrl(s.id), s.name)}<small>${n ? esc(ok ? clock(n.t) : `Last report ${full(n.t)}`) : 'No recent report'}${extra ? `<br>${esc(extra)}` : ''}</small></td><td>${ok ? windCell(n.dir, n.wind) : '–'}</td><td>${ok ? gustCell(n.gust) : '–'}</td><td>${ok && n.air != null ? r0(n.air) + '°' : '–'}</td><td>${ok ? inHg(n.pres) : '–'}</td></tr>`;
+      return `<tr><td>${link(stationUrl(s.id), s.name)}<small>${n ? esc(ok ? clock(n.t) : `Last report ${full(n.t)}`) : 'No recent report'}${extra ? `<br>${esc(extra)}` : ''}</small></td><td>${ok ? windCell(n.dir, n.wind) : '–'}</td><td>${ok ? gustCell(n.gust) : '–'}</td><td>${ok && n.air != null ? r0(n.air) + '°' : '–'}</td></tr>`;
     };
     const [close, far] = nearStations();
-    const grouped = list => [...new Set(list.map(x => x.group))].map(g => `<tr class="group"><td colspan="5">${esc(S.d.groups[g])}</td></tr>` + list.filter(x => x.group === g).map(row).join('')).join('');
-    const table = list => `<table class="stn"><thead><tr><th>Station</th><th>Wind (kt)</th><th>Gust (kt)</th><th>Air °F</th><th>Baro (in)</th></tr></thead><tbody>${grouped(list)}</tbody></table>`;
+    const FIRST = [3, 1], rank = g => FIRST.includes(g) ? FIRST.indexOf(g) : 9;   // Stephens Passage, then Southern Lynn, then by distance
+    const grouped = list => [...new Set(list.map(x => x.group))].sort((a, b) => rank(a) - rank(b)).map(g => `<tr class="group"><td colspan="4">${esc(S.d.groups[g])}</td></tr>` + list.filter(x => x.group === g).map(row).join('')).join('');
+    const table = list => `<table class="stn"><thead><tr><th>Station</th><th>Wind (kt)</th><th>Gust (kt)</th><th>Air °F</th></tr></thead><tbody>${grouped(list)}</tbody></table>`;
     el.innerHTML = table(close) + moreBtn('stations', `More stations (${far.length})`) + (more.stations ? table(far) : '')
-      + '<p class="src">Closest to Juneau first. Each station name opens its NDBC page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="map.html">wind map</a> for the past 24 hours and forecast.</p>';
+      + '<p class="src">Each station name opens its NDBC page. Arrows point the way the wind is blowing. Tap an arrow on the <a href="map.html">wind map</a> for the past 24 hours and forecast.</p>';
     onMore(el, stations);
   }
 
@@ -176,7 +198,7 @@ const S = {};
     if (!more.land && !close.some(x => x.name === townSel)) townSel = 'Auke Bay';
     const w = S.d.towns.find(x => x.name === townSel) || S.d.towns[0], t = now();
     el.innerHTML = pick('townSel', 'Community', (more.land ? [...close, ...far] : close).map(x => [x.name, x.name]), w.name) + moreBtn('land', `More communities (${far.length})`) + w.alerts.map(a => `<span class="alert ${sev(a.name)}">${link(a.url, a.name)}</span>`).join('') + '<div class="hourly"></div>'
-      + (w.periods.length ? `<table><thead><tr><th>Period</th><th>Temp</th><th>Wind (mph)</th><th>Gust</th><th>Precip</th></tr></thead><tbody>${w.periods.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.wx)}</small></td><td>${p.label === 'High' ? 'High' : 'Low'} ${p.temp}°</td><td>${p.wind ? esc(p.wind.replace(/ mph/g, '')) : '–'}</td><td>${p.gust ?? '–'}</td><td>${p.pop != null ? p.pop + '%' : '–'}</td></tr>`).join('')}</tbody></table><details class="txt"><summary>Full NWS wording</summary>${w.periods.map(p => `<p><b>${esc(p.name)}.</b> ${esc(p.text)}</p>`).join('')}</details>`
+      + (w.periods.length ? `<table><thead><tr><th>Period</th><th>Temp</th><th>Wind (mph)</th><th>Gust</th><th>Precip</th></tr></thead><tbody>${w.periods.map(p => `<tr><td>${esc(p.name)}<small>${esc(p.wx)}</small></td><td>${p.label === 'High' ? 'High' : 'Low'} ${p.temp}°</td><td>${p.wind ? esc(shortTown(p.wind)) : '–'}</td><td>${p.gust ?? '–'}</td><td>${p.pop != null ? p.pop + '%' : '–'}</td></tr>`).join('')}</tbody></table><details class="txt"><summary>Full NWS wording</summary>${w.periods.map(p => `<p><b>${esc(p.name)}.</b> ${esc(p.text)}</p>`).join('')}</details>`
         : `<p class="none">${S.d.preview ? 'Not loaded in this preview. Auke Bay, Haines and Sitka have real data; the live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
       + `<p class="src">${w.made ? `Forecast made ${esc(full(Date.parse(w.made) / 1000))}. ` : ''}${link(w.url, 'View source: NWS forecast page')}</p>`;
     $('select', el).onchange = e => { townSel = e.target.value; land(el); refreshHints(); };
