@@ -1,0 +1,45 @@
+name: Update weather site
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring back the last good data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: data-
+      - name: Get new data
+        run: python3 scripts/fetch.py
+      - name: Keep this data for the next run
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Collect the site files
+        run: |
+          mkdir _site
+          cp -r *.html assets data _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
