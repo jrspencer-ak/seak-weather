@@ -26,7 +26,7 @@ footer{color:var(--soft);font-size:14px;padding-bottom:30px}
 .menu>.body{padding:0 12px 14px}
 .more-btn{display:block;width:100%;min-height:46px;margin:4px 0 14px;border:2px solid var(--mark);border-radius:4px;background:none;color:var(--mark);font:600 18px "Barlow Semi Condensed",Arial,sans-serif;cursor:pointer}
 [data-layout=desktop] .more-btn{width:auto;padding:0 22px}
-#whole{position:absolute;right:10px;top:160px;z-index:500;min-height:44px;padding:0 12px;border:0;border-radius:4px;background:var(--paper);color:var(--ink);font:600 16px "Barlow Semi Condensed",Arial,sans-serif;cursor:pointer;box-shadow:0 0 0 2px #0003}
+#whole,#base{position:absolute;right:10px;top:160px;z-index:500;min-height:44px;padding:0 12px;border:0;border-radius:4px;background:var(--paper);color:var(--ink);font:600 16px "Barlow Semi Condensed",Arial,sans-serif;cursor:pointer;box-shadow:0 0 0 2px #0003}
 .top .region{display:flex;align-items:center;gap:10px;margin:10px 0 0;font:600 18px "Barlow Semi Condensed",Arial,sans-serif}.top .region select{margin:0;flex:1;max-width:300px;background:var(--paper);font-weight:600}
 .mapbar select{margin:0;width:auto;flex:1 0 165px;max-width:230px;min-height:44px;background:var(--paper)}
 td small.snow{color:light-dark(#1c5f9e,#8cc4f5);font-weight:600}
@@ -73,6 +73,8 @@ svg text{fill:var(--soft);font:13px Barlow,Arial,sans-serif}
 .leaflet-tooltip.zn{color:light-dark(#1d5672,#9ed3ea);font-style:italic;white-space:normal;width:110px;text-align:center;text-shadow:none;line-height:1.1}.leaflet-tooltip.town::before,.leaflet-tooltip.zn::before{display:none}
 .st .lab{position:absolute;left:46px;top:5px;white-space:nowrap;font:700 14px/1.15 Barlow,Arial,sans-serif;color:var(--ink);text-shadow:0 0 3px var(--paper),0 0 3px var(--paper),0 0 4px var(--paper),0 0 5px var(--paper)}.st .lab.l{left:auto;right:46px;text-align:right}.st .lab i{display:block;font-style:normal;font-weight:600;font-size:13px}
 .sn{background:none;border:0}.sn span{position:absolute;left:0;top:0;transform:translate(-50%,-50%);white-space:nowrap;padding:3px 7px;border-radius:4px;border:2px solid #1c5f9e;background:#fff;color:#123f6b;font:700 13px/1.2 Barlow,Arial,sans-serif}
+#base{top:210px}.leaflet-container .topo img.leaflet-tile{width:129px!important;height:129px!important;mix-blend-mode:normal}@media(prefers-color-scheme:dark){.leaflet-layer.topo{filter:brightness(.78)}}
+.on-topo .st .lab,.on-topo .town,.on-topo .zn{color:#0b1a24!important;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff,0 0 6px #fff,0 0 7px #fff}.on-topo .zn{color:#123f63!important}
 #legend{position:absolute;left:10px;bottom:30px;z-index:500;background:var(--paper);padding:7px 10px;border-radius:4px;font-size:13px;line-height:1.3;width:216px}
 #legend i{display:block;height:9px;border-radius:2px;margin:3px 0 1px}#legend .tk{display:flex;justify-content:space-between}
 #panel{position:absolute;z-index:600;left:0;right:0;bottom:0;max-height:62%;overflow:auto;background:var(--paper);padding:0 14px 22px;border-top:4px solid var(--mark);overscroll-behavior:contain}

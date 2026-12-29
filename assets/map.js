@@ -8,12 +8,19 @@
   let wide = false; const whole = $('#whole'), label = () => { whole.textContent = wide ? 'My region' : 'Whole area'; };
   map.fitBounds(home()); whole.onclick = () => { wide = !wide; map.fitBounds(wide ? ALL : home()); label(); };
   S.regionSelect(() => { wide = false; label(); map.fitBounds(home()); panel.hidden = true; });
-  L.control.zoom({position: 'topright'}).addTo(map); map.attributionControl.setPrefix('Leaflet').addAttribution('Coastline: GSHHG');
+  L.control.zoom({position: 'topright'}).addTo(map); map.attributionControl.setPrefix('Leaflet');
   for (const [n, z] of [['zones', 350], ['land', 360], ['names', 610]]) map.createPane(n).style.zIndex = z;
   map.getPane('land').style.pointerEvents = 'none'; map.getPane('names').style.pointerEvents = 'none';
   const pc = document.createElement('i'); pc.style.color = 'var(--land)'; document.body.append(pc);
   const tone = n => { pc.style.color = `var(${n})`; return getComputedStyle(pc).color; };
   const landLook = () => ({color: '#8a7a45', weight: .8, fillColor: tone('--land'), fillOpacity: 1});
+  /* USGS Topo is the background. Tiles are requested one level deeper and drawn at half size, because USGS only
+     draws detailed shorelines from level 11 in. The built-in simple coastline is used when the person picks it or USGS cannot be reached. */
+  const USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}';
+  const saved = k => { try { if (k) localStorage.setItem('base', k); return localStorage.getItem('base'); } catch { return k; } };
+  let topo = saved() !== 'simple', works = null, misses = 0;
+  const tiles = L.tileLayer(USGS, {tileSize: 128, zoomOffset: 1, maxZoom: 13, className: 'topo', attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>'});
+  const baseBtn = document.createElement('button'); baseBtn.type = 'button'; baseBtn.id = 'base'; $('#whole').after(baseBtn);
   let coast, marks = [], layer = L.layerGroup().addTo(map), zoneLayers = [], zl;
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => coast?.setStyle(landLook()));
 
@@ -57,7 +64,7 @@
     return L.divIcon({className: 'st', iconSize: [44, 44], html: `<svg width="44" height="44"><circle cx="22" cy="22" r="19" fill="rgba(255,255,255,.72)" stroke="${g}" stroke-width="4.5"/>${shape}</svg>${more ? `<b>+${more}</b>` : ''}${lab}`});
   };
   function arrows() {                       // where stations crowd together, open water beats town, then the windiest shows and the rest become dots
-    layer.clearLayers(); names.clearLayers(); const z = map.getZoom(), shown = [], text = z >= 7;
+    layer.clearLayers(); names.clearLayers(); const z = map.getZoom(), onTopo = topo && works, shown = [], text = z >= 7;
     // every arrow, number and name claims a box [left, top, right, bottom] so nothing prints over anything else
     const at = o => map.latLngToLayerPoint([o.lat, o.lon]), taken = [], box = (p, l, t, w, h) => [p.x + l, p.y + t, p.x + l + w, p.y + t + h];
     const hits = k => taken.find(q => q.b[0] < k[2] && k[0] < q.b[2] && q.b[1] < k[3] && k[1] < q.b[3]), take = (k, o) => taken.push({b: k, o});
@@ -77,31 +84,64 @@
         station(s); if (group.length) { const d = document.createElement('p'); d.className = 'src'; d.innerHTML = 'Also here: ' + group.map(o => `<a href="#" data-id="${esc(o.id)}">${esc(o.name)}</a>`).join(', '); $('.head', panel).after(d); d.onclick = e => { e.preventDefault(); const o = S.d.stations.find(k => k.id === e.target.dataset.id); if (o) station(o); }; }
       }).addTo(layer);
     }
-    const name = (text_, la, lo, cls, spots, w, h) => {        // spots: direction, x and y offset, tried in order
+    const name = (text_, la, lo, cls, spots, w, h, style) => {        // spots: direction, x and y offset, tried in order
       const p = at({lat: la, lon: lo});
       for (const [dir, x, y] of spots) {
         const k = box(p, dir === 'right' ? x : dir === 'left' ? x - w : x - w / 2, y - h / 2, w, h); if (hits(k)) continue;
-        take(k, {m: []}); L.tooltip({permanent: true, direction: dir, className: cls, pane: 'names', offset: [x, y]}).setLatLng([la, lo]).setContent(esc(text_)).addTo(names); return;
+        take(k, {m: []}); L.tooltip({permanent: true, direction: dir, className: cls, pane: 'names', offset: [x, y]}).setLatLng([la, lo]).setContent(style ? `<span style="${style}">${esc(text_)}</span>` : esc(text_)).addTo(names); return;
       }
     };
     for (const [n, la, lo, min] of TOWNS) if (z >= min) name(n, la, lo, 'town', [['right', 2, 0], ['left', -2, 0], ['right', 2, 26], ['right', 2, -26], ['left', -2, 26], ['left', -2, -26], ['right', 22, 0], ['left', -22, 0], ['right', 2, 40], ['right', 2, -40]], n.length * 7.5, 18);
     for (const s of snows) L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'sn', iconSize: [0, 0], html: `<span>${S.snowNow(s) ? s.depth + ' in' : 'Snow'}</span>`}), zIndexOffset: 500, title: `${s.name} snow depth`, alt: `${s.name} snow depth`}).on('click', () => snow(s)).addTo(layer);
-    if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16); }
+    if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16, onTopo && q.alerts.length ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${alertColor(q)};color:${alertColor(q) === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
+  }
+  const alertColor = z => { const a = z.alerts.map(sev); return a.includes('storm') ? '#7a2fb0' : a.includes('gale') ? '#c51f36' : z.alerts.length ? '#e8b400' : ''; };
+  /* Only the lines where one zone meets another, or that cross open ocean. The stretches that follow the shore are left out,
+     because they are coarser than the topo's own shoreline. */
+  function borders() {
+    const segs = [], grid = new Map(), C = .05, key = (x, y) => Math.floor(x / C) + ',' + Math.floor(y / C);
+    for (const [id, polys] of Object.entries(zl.zones || {})) for (const p of polys) for (const ring of p) for (let i = 1; i < ring.length; i++) {
+      const a = ring[i - 1], b = ring[i], len = Math.hypot((a[0] - b[0]) * .53, a[1] - b[1]); if (len < .004) continue;
+      const q = {id, a, b, len}; segs.push(q);
+      const x0 = Math.floor(Math.min(a[0], b[0]) / C - .1), x1 = Math.floor(Math.max(a[0], b[0]) / C + .1), y0 = Math.floor(Math.min(a[1], b[1]) / C - .1), y1 = Math.floor(Math.max(a[1], b[1]) / C + .1);
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = x + ',' + y; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+    }
+    const off = (x, y, {a, b}) => { const ux = (b[0] - a[0]) * .53, uy = b[1] - a[1], px = (x - a[0]) * .53, py = y - a[1], t = Math.max(0, Math.min(1, (px * ux + py * uy) / (ux * ux + uy * uy))); return Math.hypot(px - t * ux, py - t * uy); };
+    return segs.filter(s => {
+      const next = [.3, .7].map(f => { const x = s.a[0] + (s.b[0] - s.a[0]) * f, y = s.a[1] + (s.b[1] - s.a[1]) * f; return (grid.get(key(x, y)) || []).find(o => o.id !== s.id && off(x, y, o) < .004)?.id; });
+      return next[0] && next[1] ? s.id < next[0] : s.len > .15;                // a shared line is drawn once
+    }).map(s => [[s.a[1], s.a[0]], [s.b[1], s.b[0]]]);
   }
   function zones() {
-    zoneLayers.forEach(l => l.remove()); zoneLayers = [];
+    zoneLayers.forEach(l => l.remove()); zoneLayers = []; const onTopo = topo && works, far = map.getZoom() < 8;
+    if (onTopo) zoneLayers.push(L.polyline(edges ??= borders(), {pane: 'zones', color: '#173f58', weight: 1.6, dashArray: '6 5', opacity: .75, interactive: false}).addTo(map));
     for (const z of S.d.zones) {
       const g = zl.zones?.[z.id]; if (!g) continue;
-      const a = z.alerts.map(sev), f = a.includes('storm') ? '#7a2fb0' : a.includes('gale') ? '#c51f36' : z.alerts.length ? '#e8b400' : '#5fa8c8';
-      zoneLayers.push(L.polygon(g.map(p => p.map(r => r.map(([x, y]) => [y, x]))), {pane: 'zones', color: '#1d5672', weight: 1.2, dashArray: '5 4', fillColor: f, fillOpacity: z.alerts.length ? .22 : .05}).on('click', e => { L.DomEvent.stopPropagation(e); if (panel.hidden) zone(z); else close(); }).addTo(map));
+      const f = alertColor(z) || '#5fa8c8';
+      zoneLayers.push(L.polygon(g.map(p => p.map(r => r.map(([x, y]) => [y, x]))), {pane: 'zones', color: '#1d5672', weight: 1.2, dashArray: '5 4', stroke: !onTopo, fillColor: f, fillOpacity: onTopo ? (far && z.alerts.length ? .25 : 0) : z.alerts.length ? .22 : .05}).on('click', e => { L.DomEvent.stopPropagation(e); if (panel.hidden) zone(z); else close(); }).addTo(map));
     }
   }
-  $('#legend').innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Shaded water: <span style="color:light-dark(#a3001f,#ff9aa8)">gale</span> or <span style="color:light-dark(#7a5b00,#ffd54a)">small craft</span>. Tap for the forecast.<br>Blue box: snow depth.`;
+  const legend = () => { $('#legend').innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>${topo && works ? 'Zone names turn' : 'Shaded water:'} <span style="color:light-dark(#a3001f,#ff9aa8)">${topo && works ? 'red for gale' : 'gale'}</span> or <span style="color:light-dark(#7a5b00,#ffd54a)">${topo && works ? 'yellow for small craft' : 'small craft'}</span>. Tap ${topo && works ? 'water' : ''} for the forecast.<br>Blue box: snow depth.`; };
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
-  Promise.all([S.load(), get(AREA.coast), get(AREA.data + 'zones.json').catch(() => get(AREA.outlines))]).then(([, c, z]) => {
-    zl = z; coast = L.geoJSON(c, {pane: 'land', interactive: false, renderer: L.canvas({pane: 'land', padding: .4}), style: landLook}).addTo(map);
-    if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
-    zones(); arrows(); map.on('zoomend', arrows);
+  let edges = null, asked = null, ready = false;
+  const redraw = () => { legend(); if (ready) { zones(); arrows(); } };
+  const simple = show => {                    // the coastline file is only downloaded if it is needed
+    if (!show) { coast?.remove(); return; }
+    (asked ??= get(AREA.coast)).then(c => { coast ??= L.geoJSON(c, {pane: 'land', interactive: false, attribution: 'Coastline: GSHHG', renderer: L.canvas({pane: 'land', padding: .4}), style: landLook}); if (!(topo && works)) coast.addTo(map); }).catch(() => { asked = null; });
+  };
+  function base() {
+    baseBtn.textContent = topo && works !== false ? 'Simple map' : 'Topo map'; document.body.classList.toggle('on-topo', topo && !!works);
+    if (topo) { tiles.addTo(map); simple(works === false); } else { tiles.remove(); simple(true); }
+    redraw();
+  }
+  tiles.on('tileload', () => { misses = 0; if (!works) { works = true; base(); } });
+  tiles.on('tileerror', () => { if (++misses > 5 && works !== false) { works = false; base(); } });
+  setTimeout(() => { if (works === null && topo) { works = false; base(); } }, 6000);      // slow or blocked: show the simple coast meanwhile
+  baseBtn.onclick = () => { topo = !topo || works === false; saved(topo ? 'topo' : 'simple'); if (topo) { works = null; misses = 0; tiles.redraw(); } base(); };
+  base();
+  Promise.all([S.load(), get(AREA.data + 'zones.json').catch(() => get(AREA.outlines))]).then(([, z]) => {
+    zl = z; ready = true; if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
+    redraw(); map.on('zoomend', () => { zones(); arrows(); });
     setInterval(() => { if (!document.hidden) { const was = S.d.made; S.load().then(() => { if (S.d.made !== was) { zones(); arrows(); } }).catch(() => {}); } }, 300000);
   }).catch(() => { $('#updated').textContent = 'The map data could not be loaded. Reload to try again.'; });
 }

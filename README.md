@@ -31,4 +31,4 @@ Edit `scripts/config.json` (Southeast) or `scripts/config-pws.json` (Prince Will
 
 ## Sources
 
-NDBC (buoys and shore stations), Aviation Weather Center (airports), NRCS SNOTEL (mountain snow), NWS Juneau and Anchorage (marine and land forecasts), NOAA CO-OPS (tides). Coastline: GSHHG. Map library: Leaflet.
+NDBC (buoys and shore stations), Aviation Weather Center (airports), NRCS SNOTEL (mountain snow), NWS Juneau and Anchorage (marine and land forecasts), NOAA CO-OPS (tides). Map background: USGS The National Map, loaded from USGS by each visitor. Simple coastline: GSHHG. Map library: Leaflet.
