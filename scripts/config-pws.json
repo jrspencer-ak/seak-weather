@@ -3,7 +3,6 @@
   "data": "data/pws",
   "spots": "spots-pws.txt",
   "outlines": "assets/zones_approx-pws.json",
-  "gauge": ["9454050", "9454240", "9454949"],
   "bbox": {"lat_min": 59.4, "lat_max": 61.4, "lon_min": -149.0, "lon_max": -143.9},
   "station_groups": ["Passage Canal and western Sound", "Valdez Arm and Narrows", "Central and eastern Sound", "Hinchinbrook Entrance and Gulf coast"],
   "stations": [
@@ -75,14 +74,5 @@
     ["PACV", "Cordova Airport"],
     ["PFCB", "Chenega Airport"],
     ["PAMD", "Middleton Island Airport"]
-  ],
-  "snow": [
-    ["1071:AK:SNTL", "Esther Island", 50, 60.798, -148.0857],
-    ["1073:AK:SNTL", "Mt. Eyak", 1450, 60.55648, -145.72201],
-    ["1095:AK:SNTL", "Sugarloaf Mtn", 530, 61.08042, -146.30202],
-    ["1055:AK:SNTL", "Upper Tsaina River", 1730, 61.19112, -145.64807],
-    ["954:AK:SNTL", "Turnagain Pass", 1860, 60.78043, -149.18325],
-    ["956:AK:SNTL", "Grandview", 1070, 60.60832, -149.06313],
-    ["1103:AK:SNTL", "Mt. Alyeska", 1500, 60.95842, -149.08858]
   ]
 }

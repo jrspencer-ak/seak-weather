@@ -1,7 +1,7 @@
 # NWS forecast spots for the Southeast map.
 # One spot per line: Name, latitude, longitude
 # Longitude needs its minus sign. Lines starting with # are ignored.
-# Spots under [Water] get blue dots, spots under [Land] get green dots.
+# Spots under [Water] get blue pins, spots under [Land] get green pins.
 # To get a spot's numbers, press and hold on the wind map (right-click on a computer).
 
 [Water]
@@ -10,13 +10,12 @@ Doty Cove, 58.10272, -134.17500
 DuPont, 58.22558, -134.27231
 Pt. Hilda, 58.21155, -134.49893
 Young Bay, 58.17735, -134.66711
-Colt Island, 58.28908, -134.75598
+Colt Island, 58.27886, -134.73653
 George Rock, 58.31904, -134.69277
-Fritz Cove, 58.32537, -134.64315
-Auke Bay, 58.35535, -134.71300
+Fritz Cove, 58.33048, -134.63342
+Auke Bay, 58.35535, -134.68544
 Aaron Island, 58.43644, -134.82117
 Amalga Harbor, 58.49015, -134.79924
-Handtroller's Cove, 58.44874, -134.90457
 Sentinel Island, 58.54618, -134.92259
 Pt. Retreat, 58.43174, -134.95809
 Cordwood, 58.31874, -134.99153
@@ -30,7 +29,7 @@ Vanderbilt Reef, 58.59195, -135.01528
 # Farther out
 Berners Bay, 58.72, -134.98
 Point Sherman, 58.85, -135.17
-St. James Bay, 58.595, -135.165
+St. James Bay, 58.56610, -135.15000
 Taku Inlet, 58.30, -134.10
 Port Snettisham, 57.97, -133.87
 Hawk Inlet entrance, 58.08, -134.80
@@ -46,34 +45,25 @@ Sitka Sound, 57.00, -135.50
 
 [Land]
 Admiralty Creek, 58.17211, -134.54975
-Stink Creek, 58.16177, -134.42988
-Oliver Inlet (land), 58.12976, -134.30118
+Oliver Inlet, 58.12976, -134.30118
 Turner Lake, 58.30943, -133.95125
 Taku Lodge, 58.48978, -133.93743
 Canyon Island, 58.54637, -133.68107
 Glass Peninsula, 57.96486, -134.11652
 Mt. Stewart, 58.26883, -134.55033
-Mt. Jumbo, 58.24820, -134.41232
 North Douglas, 58.28308, -134.66022
-Fish Creek, 58.32925, -134.58312
-Bonnie Brae, 58.32426, -134.50025
-Dan Moller, 58.28209, -134.45597
+Fish Creek, 58.31590, -134.57258
 Lemon Creek, 58.36127, -134.49480
 Downtown Juneau, 58.30358, -134.41454
 Rifle Range, 58.42122, -134.62100
 Valley, 58.38334, -134.56657
 Mendenhall Peninsula, 58.34472, -134.63175
-Auke Lake, 58.38700, -134.63200
 Lena, 58.38924, -134.74709
 Tee Harbor, 58.43769, -134.76632
 Windfall Lake, 58.50123, -134.71703
 Eagle River, 58.52599, -134.81881
-Bridget Cove, 58.61637, -134.93070
-Cowee Creek, 58.67406, -134.94763
-Kensington, 58.83866, -135.04433
+Bridget Cove, 58.63082, -134.93070
 Berners River, 58.86194, -134.98680
-Antler River, 58.84518, -134.81361
-St. James Bay (land), 58.63762, -135.25330
 Lincoln Island, 58.49758, -135.00032
 Shelter Island, 58.41445, -134.84320
 Mansfield Peninsula, 58.36848, -134.94031

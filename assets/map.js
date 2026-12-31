@@ -7,7 +7,13 @@
   const home = () => { const {at: [y, x], r} = S.region(), d = Math.max(.28, r * .0125); return [[y - d, x - d * 2], [y + d, x + d * 2]]; };
   map.fitBounds(home());
   S.regionSelect(() => { map.fitBounds(home()); panel.hidden = true; });
-  L.control.zoom({position: 'topright'}).addTo(map); map.attributionControl.setPrefix('Leaflet');
+  L.control.zoom({position: 'topright'}).addTo(map);
+  // Scale bar in statute miles, with nautical miles in place of Leaflet's metric line
+  const Scale = L.Control.Scale.extend({
+    _addScales(o, c, p) { this._mScale = L.DomUtil.create('div', c, p); this._nm = L.DomUtil.create('div', c, p); },
+    _updateScales(m) { for (const [el, unit, name] of [[this._mScale, 1609.344, 'mi'], [this._nm, 1852, 'nm']]) { const max = m / unit, p = 10 ** Math.floor(Math.log10(max)), v = [5, 2, 1].find(k => k * p <= max) * p; this._updateScale(el, `${+v.toPrecision(1)} ${name}`, v / max); } },
+  });
+  new Scale({position: 'bottomright', maxWidth: 110}).addTo(map); map.attributionControl.setPrefix('Leaflet');
   for (const [n, z] of [['zones', 350], ['land', 360], ['names', 610]]) map.createPane(n).style.zIndex = z;
   map.getPane('land').style.pointerEvents = 'none'; map.getPane('names').style.pointerEvents = 'none';
   const pc = document.createElement('i'); pc.style.color = 'var(--land)'; document.body.append(pc);
@@ -45,11 +51,6 @@
     if (any) S.windPlot($('.a', panel), past, 'Measured wind (kt)', past[0][0], past[past.length - 1][0]);
     if (fut.length) S.windPlot($('.b', panel), fut, 'Forecast wind (kt)', fut[0][0], fut[fut.length - 1][0]);
   }
-  function snow(s) {
-    openId = s.id; const ok = S.snowNow(s);
-    show(head(s.name + ' snow') + `<div class="facts"><div><b>${ok ? s.depth + ' in' : '–'}</b>Snow depth</div><div><b>${ok ? S.delta(s.d1) : '–'}</b>1 day, in</div><div><b>${ok ? S.delta(s.d7) : '–'}</b>7 days, in</div><div><b>${s.swe == null ? '–' : s.swe + ' in'}</b>Water in snow</div><div><b>${s.temp == null ? '–' : r0(s.temp) + '°F'}</b>Air</div><div><b>${s.elev.toLocaleString('en-US')} ft</b>Elevation</div></div><div class="sp"></div><p class="src">${s.t ? `${ok ? 'Depth read' : '<b>Last depth reading</b>'} ${esc(full(s.t))}. ` : ''}${link(S.snowUrl(s), 'View source: USDA SNOTEL page')}</p>`);
-    S.snowPlot($('.sp', panel), s);
-  }
   /* ---------- forecast spots ---------- (listed in spots.txt and spots-pws.txt) */
   async function spot(s) {
     openId = s.id; const src = `<p class="src">${link(S.pointUrl(s), 'View source: NWS point forecast')}</p>`;
@@ -82,12 +83,14 @@
     map.setView(map.unproject(p.add(side ? [200, 0] : [0, map.getSize().y * .27]), z), z); spot(s);
   };
   const pin = '<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 31C12 31 23 19 23 11.5A11 11 0 0 0 1 11.5C1 19 12 31 12 31Z" stroke="#fff" stroke-width="2"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg>';
+  const mini = pin.replace('width="24" height="32"', 'class="mini" width="15" height="20"');
   const zone = z => { openId = z.id; show(head(z.name) + S.zoneHtml(z, false)); };
 
   /* ---------- arrows ---------- */
   const icon = (s, small, more, text) => {
     const n = s.now, ok = fresh(n) && n.wind != null, c = ok ? color(n.wind) : '#8b979e', g = ok && n.gust != null ? color(n.gust) : 'none';
-    if (small || !ok) { const r = small ? 5 : 7; return L.divIcon({className: 'st', iconSize: [24, 24], html: `<svg width="24" height="24"><circle cx="12" cy="12" r="${r}" fill="${c}" stroke="#14222c"/></svg>`}); }
+    // Stations are always arrows (a square when calm or not reporting). Forecast spots are always pins.
+    if (small || !ok) return L.divIcon({className: 'st', iconSize: [24, 24], html: `<svg width="24" height="24">${ok && n.wind && n.dir != null ? `<path transform="rotate(${n.dir + 180} 12 12)" d="M12 2 19 13H15V22H9V13H5Z" fill="${c}" stroke="#14222c" stroke-width="1.2"/>` : `<rect x="7" y="7" width="10" height="10" fill="${c}" stroke="#14222c" stroke-width="1.2"/>`}</svg>`});
     const lab = text ? `<span class="lab ${text}">${n.wind ? r0(n.wind) + ' kt' : 'Calm'}${n.air != null ? `<i>${r0(n.air)}°F</i>` : ''}</span>` : '';
     const shape = !n.wind || n.dir == null ? `<circle cx="22" cy="22" r="8" fill="${c}" stroke="#14222c"/>` : `<path transform="rotate(${n.dir + 180} 22 22)" d="M22 7 32 22H26V36H18V22H12Z" fill="${c}" stroke="#14222c" stroke-width="1.2"/>`;
     return L.divIcon({className: 'st', iconSize: [44, 44], html: `<svg width="44" height="44"><circle cx="22" cy="22" r="19" fill="rgba(255,255,255,.72)" stroke="${g}" stroke-width="4.5"/>${shape}</svg>${more ? `<b>+${more}</b>` : ''}${lab}`});
@@ -103,8 +106,7 @@
       if (!hit && w && text) { const R = box(p, 20, -17, 48, 34), L_ = box(p, -68, -17, 48, 34), c = !hits(R) ? ['r', R] : !hits(L_) ? ['l', L_] : null; if (c) { q.side = c[0]; take(c[1], q); } else hit = hits(R); }
       if (hit && z < 13) hit.o.m.push(s); else { take(me, q); shown.push(q); }
     }
-    const snows = (S.d.mountain || []).filter(s => { const k = box(at(s), -26, -13, 52, 26); if (!(S.snowNow(s) || z >= 9) || z < 9 && hits(k)) return false; take(k, {m: []}); return true; });
-    const spots = z < 8 ? [] : S.d.spots || [], pins = new Set(z < 10 ? [] : spots.filter(s => { const k = box(at(s), -12, -32, 24, 32); if (hits(k)) return false; take(k, {m: []}); return true; }));    // dots until there is room for pins
+    const spots = z < 8 ? [] : S.d.spots || [], pins = new Set(z < 10 ? [] : spots.filter(s => { const k = box(at(s), -12, -32, 24, 32); if (hits(k)) return false; take(k, {m: []}); return true; }));    // small pins until there is room for full-size ones
     const top = new Map(shown.map(q => [q.s.id, q]));
     for (const s of [...list].reverse()) {
       const big = top.has(s.id), n = s.now, ok = fresh(n) && n.wind != null;
@@ -123,11 +125,10 @@
     };
     for (const s of spots) {
       const big = pins.has(s);
-      L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'st spot' + (s.land ? ' land' : ''), iconSize: big ? [36, 40] : [28, 28], iconAnchor: big ? [18, 38] : [14, 14], html: big ? pin : '<i class="dot"></i>'}), zIndexOffset: big ? 3000 : 400, title: s.name + ' forecast', alt: s.name + ' forecast'}).on('click', () => spot(s)).addTo(layer);
-      if (z >= 10) name(s.name, s.lat, s.lon, 'town', big ? [['right', 13, -18], ['left', -13, -18], ['center', 0, 10], ['center', 0, -42]] : [['right', 9, 0], ['left', -9, 0], ['center', 0, 16], ['center', 0, -16]], s.name.length * 7.2, 18);
+      L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'st spot' + (s.land ? ' land' : ''), iconSize: big ? [36, 40] : [28, 28], iconAnchor: big ? [18, 38] : [14, 24], html: big ? pin : mini}), zIndexOffset: big ? 3000 : 400, title: s.name + ' forecast', alt: s.name + ' forecast'}).on('click', () => spot(s)).addTo(layer);
+      if (z >= 10) name(s.name, s.lat, s.lon, 'town', big ? [['right', 13, -18], ['left', -13, -18], ['center', 0, 10], ['center', 0, -42]] : [['right', 9, -10], ['left', -9, -10], ['center', 0, 10], ['center', 0, -30]], s.name.length * 7.2, 18);
     }
     for (const [n, la, lo, min] of TOWNS) if (z >= min) name(n, la, lo, 'town', [['right', 2, 0], ['left', -2, 0], ['right', 2, 26], ['right', 2, -26], ['left', -2, 26], ['left', -2, -26], ['right', 22, 0], ['left', -22, 0], ['right', 2, 40], ['right', 2, -40]], n.length * 7.5, 18);
-    for (const s of snows) L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'sn', iconSize: [0, 0], html: `<span>${S.snowNow(s) ? s.depth + ' in' : 'Snow'}</span>`}), zIndexOffset: 500, title: `${s.name} snow depth`, alt: `${s.name} snow depth`}).on('click', () => snow(s)).addTo(layer);
     if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16, onTopo && q.alerts.length ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${alertColor(q)};color:${alertColor(q) === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
   }
   const alertColor = z => { const a = z.alerts.map(sev); return a.includes('storm') ? '#7a2fb0' : a.includes('gale') ? '#c51f36' : z.alerts.length ? '#e8b400' : ''; };
@@ -160,7 +161,7 @@
   const key = document.createElement('details'), keep = v => { try { if (v) localStorage.setItem('legend', v); return localStorage.getItem('legend'); } catch { return v; } };
   key.innerHTML = '<summary>Legend</summary><div></div>'; key.open = (keep() || (innerWidth > 820 ? 'open' : 'shut')) === 'open'; $('#legend').append(key);
   $('summary', key).onclick = () => keep(key.open ? 'shut' : 'open');
-  const legend = () => { $('div', key).innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Pin: NWS spot forecast. Hold anywhere for link.`; };
+  const legend = () => { $('div', key).innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Arrow: weather station reading.<br>Pin: NWS spot forecast. Hold anywhere for link.`; };
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
   let edges = null, asked = null, ready = false;
   const redraw = () => { legend(); if (ready) { zones(); arrows(); } };

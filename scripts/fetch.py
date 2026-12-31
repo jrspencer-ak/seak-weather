@@ -159,59 +159,6 @@ def airports():
     return out
 
 
-# ---------- mountain snow (NRCS SNOTEL) ----------
-AWDB = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?elements=SNWD,WTEQ,TOBS&stationTriplets="
-AKST = timezone(timedelta(hours=-9))        # these sites report in standard time all year
-
-
-def series(obj):
-    out = {}
-    for st in obj:
-        for d in st.get("data", []):
-            u = d["stationElement"].get("storedUnitCode")
-            if u != {"SNWD": "in", "WTEQ": "in", "TOBS": "degF"}.get(d["stationElement"]["elementCode"]):
-                raise ValueError(f"unexpected SNOTEL unit {u}")
-            rows = []
-            for v in d.get("values", []):
-                if v.get("value") is not None:
-                    fmt = "%Y-%m-%d %H:%M" if " " in v["date"] else "%Y-%m-%d"
-                    rows.append([int(datetime.strptime(v["date"], fmt).replace(tzinfo=AKST).timestamp()), v["value"]])
-            out.setdefault(st["stationTriplet"], {})[d["stationElement"]["elementCode"]] = rows
-    return out
-
-
-def snow_sites(daily, hourly_):
-    sites = []
-    for tid, name, elev, la, lo in CFG["snow"]:
-        d, h = daily.get(tid, {}), hourly_.get(tid, {})
-
-        def last(code):
-            rows = h.get(code) or d.get(code) or []
-            return rows[-1] if rows else None
-
-        def before(days, slack):
-            if not depth:
-                return None
-            want = depth[0] - days * 86400
-            c = [r for r in (h.get("SNWD", []) if days == 1 else []) + d.get("SNWD", []) if abs(r[0] - want) <= slack]
-            return round(depth[1] - min(c, key=lambda r: abs(r[0] - want))[1]) if c else None
-        depth, swe, temp = last("SNWD"), last("WTEQ"), last("TOBS")
-        sites.append(dict(id=tid, name=name, elev=elev, lat=la, lon=lo, t=depth[0] if depth else None, depth=depth[1] if depth else None,
-                          d1=before(1, 13 * 3600), d7=before(7, 13 * 3600), swe=swe[1] if swe else None, temp=temp[1] if temp else None,
-                          daily=d.get("SNWD", [])))
-    return sites
-
-
-def get_snow(now):
-    ids = ",".join(s[0] for s in CFG["snow"])
-    day = lambda n: f"{datetime.fromtimestamp(now, AKST) + timedelta(days=n):%Y-%m-%d}"
-    daily = series(json.loads(get(f"{AWDB}{ids}&duration=DAILY&beginDate={day(-30)}&endDate={day(1)}")))
-    hourly_ = attempt("snow hourly", lambda: series(json.loads(get(f"{AWDB}{ids}&duration=HOURLY&beginDate={day(-2)}&endDate={day(1)}"))), {})
-    if not daily and not hourly_:
-        raise ValueError("no snow data")
-    return snow_sites(daily, hourly_)
-
-
 # ---------- marine zone forecasts (NWS text) ----------
 PERIOD = re.compile(r"(?:^|\s)\.([A-Z][A-Z' ]+?)\.\.\.(.*?)(?=\s\.[A-Z][A-Z' ]+?\.\.\.|\s*\$\$|$)")
 WET = re.compile(r"rain|snow|shower|thunder|drizzle|sleet|freezing|spray|fog|ice|precip|flurr|volcanic|smoke", re.I)
@@ -596,8 +543,18 @@ def area():
 
     def spot_forecast(s):
         fc = hourly(s["lat"], s["lon"], exact=True) or {}
-        save(DATA / "stations" / f"{s['id']}.json", dict(id=s["id"], made=fc.get("made"),
-             forecast=[r for r in fc.get("rows", []) if now - 3600 <= r[0] < now + 3 * 86400]))
+        f, d = DATA / "stations" / f"{s['id']}.json", dict(id=s["id"], lat=s["lat"], lon=s["lon"], made=fc.get("made"))
+        if s["land"]:                       # land spots are also listed under Land forecasts, which needs the period forecast and 7 days
+            was = load(f, {})
+            if (was.get("lat"), was.get("lon")) != (s["lat"], s["lon"]):
+                was = {}                    # the spot was moved, so its old forecast is for the wrong place
+            t = was.get("town")
+            if not t or now - t["got"] >= FORECAST_MAX_AGE:
+                r = attempt(f"land spot {s['name']}", lambda: parse_town(json.loads(get(point_url(s["lat"], s["lon"], "json")))))
+                t = {**r, "got": now} if r else t
+            d["town"] = t
+        d["forecast"] = [r for r in fc.get("rows", []) if now - 3600 <= r[0] < now + (7 if s["land"] else 3) * 86400]
+        save(f, d)
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(spot_forecast, spots))
 
@@ -632,12 +589,6 @@ def area():
     with ThreadPoolExecutor(4) as ex:
         tides = list(ex.map(tide, CFG["tides"]))
 
-    def gauge():
-        d = json.loads(get(f"{TIDE_API}&product=water_level&station={CFG.get("gauge", ["9452210"])[0]}&date=latest"))["data"][0]
-        t = datetime.strptime(d["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
-        return dict(t=int(t.timestamp()), ft=round(float(d["v"]), 1))
-    level = attempt("tide gauge", gauge) or old.get("gauge")
-
     # Towns
     old_w = {w["name"]: w for w in old.get("towns", [])}
 
@@ -655,14 +606,13 @@ def area():
     with ThreadPoolExecutor(4) as ex:
         towns = list(ex.map(town, CFG["towns"]))
 
-    snow = attempt("snow", lambda: get_snow(now)) or old.get("mountain", [])
     shapes = load(DATA / "zones.json", {})
     shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / CFG.get("outlines", "assets/zones_approx.json"), {})
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
     save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones,
-                                    tides=tides, gauge=level, towns=towns, mountain=snow, problems=len(errors),
+                                    tides=tides, towns=towns, problems=len(errors),
                                     snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
 
     for e in errors:

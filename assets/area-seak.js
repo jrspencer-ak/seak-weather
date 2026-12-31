@@ -4,7 +4,6 @@
 const AREA = {
   name: 'Southeast Alaska', key: '', data: 'data/', pages: '', index: 'index.html', start: 'Juneau',
   coast: 'assets/coast.json', outlines: 'assets/zones_approx.json', bounds: [[54.7, -140.2], [59.9, -130.6]], limits: [[53, -145], [61.5, -127]],
-  gauge: {name: 'downtown Juneau', tides: ['9452263', '9452210']},
   other: {name: 'Prince William Sound', page: 'pws'},
   regions: {
     'Craig': {at: [55.476, -133.15], r: 30, zones: ['PKZ641', 'PKZ036'], tide: '9450551', town: 'Craig'},
