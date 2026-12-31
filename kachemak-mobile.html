@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kachemak Bay Marine Weather Hub, mobile</title>
+<meta name="claude:search" content="Marine weather page for Kachemak Bay, Alaska, including Homer, Seldovia, Halibut Cove, Port Graham and Nanwalek: NWS marine zone forecasts, buoy, shore and airport station readings, NOAA tide curves, town forecasts and a wind arrow map. Sections open and close; phones start closed, desktop starts open.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3dfa2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-view="mobile">
+<header class="top"><div class="wrap">
+<h1>Kachemak Bay Marine Weather Hub</h1>
+<p id="updated">Loading the latest data</p>
+<label class="region" for="regionSel">Region <select id="regionSel"></select></label>
+<p class="nav"><a class="btn" href="kachemak-map.html">Map</a> <a class="switch" href="kachemak-desktop.html"></a> <a class="switch" href="index.html">SE Alaska</a> <a class="switch" href="pws.html">PWS</a> <a class="switch" href="kodiak.html">Kodiak</a></p>
+</div></header>
+<p id="notice" class="notice" hidden></p>
+<main class="wrap" id="main"></main>
+<footer class="wrap"><p>Built from public NOAA and National Weather Service data. This is not an official forecast. Check the linked source before a trip.</p>
+<p>Questions, problems or ideas? Email <a href="mailto:jrspencer907@gmail.com?subject=Kachemak%20Bay%20Marine%20Weather%20Hub">jrspencer907@gmail.com</a></p></footer>
+<script src="assets/area-kachemak.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

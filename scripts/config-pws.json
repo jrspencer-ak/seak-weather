@@ -35,6 +35,12 @@
     ["PKZ712", "Cape Suckling to Cape Cleare, 15 to 75 NM", 59.4, -146.0],
     ["PKZ715", "Cape Cleare to Gore Point, out to 15 NM", 59.65, -148.5]
   ],
+  "land_zones": [
+    ["AKZ728", "West Prince William Sound and Whittier", "Western PWS", 60.55, -148.75],
+    ["AKZ731", "Valdez", "Valdez zone", 61.05, -146.0],
+    ["AKZ732", "Thompson Pass", "Thompson Pass", 61.2, -145.6],
+    ["AKZ735", "Cordova", "Cordova zone", 60.65, -145.35]
+  ],
   "tides": [
     ["9454949", "Whittier", "", 60.778, -148.665],
     ["9454240", "Valdez", "", 61.125, -146.362],

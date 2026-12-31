@@ -1,0 +1,75 @@
+{
+  "name": "Kodiak",
+  "data": "data/kodiak",
+  "spots": "spots-kodiak.txt",
+  "outlines": "assets/zones_none.json",
+  "bbox": {"lat_min": 55.4, "lat_max": 58.95, "lon_min": -155.6, "lon_max": -150.0},
+  "skip": ["KDAA2"],
+  "station_groups": ["Chiniak Bay and Kodiak", "Marmot Bay and Afognak", "Shelikof Strait and Alitak", "Gulf of Alaska"],
+  "stations": [
+    ["KGXA2", "Gull Island", 57.777, -152.425, 0, 0],
+    ["KMXA2", "Kodiak Matson crane", 57.782, -152.439, 0, 1],
+    ["WBXA2", "Womens Bay cargo pier", 57.729, -152.516, 0, 1],
+    ["WFXA2", "Womens Bay fuel pier", 57.726, -152.519, 0, 1],
+    ["46077", "Shelikof Strait buoy", 57.869, -154.211, 2, 0],
+    ["ALIA2", "Alitak", 56.898, -154.247, 2, 0],
+    ["46080", "Portlock Bank buoy", 57.91, -150.129, 3, 0],
+    ["AMAA2", "East Amatuli Island", 58.916, -151.952, 3, 0]
+  ],
+  "zones": [
+    ["PKZ736", "Chiniak Bay", 57.68, -152.2],
+    ["PKZ737", "Marmot Bay", 58.03, -152.3],
+    ["PKZ738", "Shelikof Strait", 57.75, -154.6],
+    ["PKZ732", "Marmot Island to Sitkinak, out to 15 NM", 57.05, -152.75],
+    ["PKZ734", "Marmot Island to Sitkinak, 15 to 85 NM", 56.75, -151.6],
+    ["PKZ731", "Barren Islands East", 58.85, -151.6],
+    ["PKZ730", "West of Barren Islands and Kamishak Bay", 59.0, -153.2],
+    ["PKZ733", "Gore Point to Marmot Island, 15 to 80 NM", 58.35, -150.7]
+  ],
+  "land_zones": [
+    ["AKZ771", "Kodiak Island Northeast", "NE Kodiak Island", 57.62, -152.85],
+    ["AKZ772", "Kodiak Island Southwest", "SW Kodiak Island", 57.3, -153.9]
+  ],
+  "tides": [
+    ["9457292", "Kodiak (Womens Bay)", "", 57.732, -152.512],
+    ["9457261", "Kodiak (town)", "", 57.783, -152.428],
+    ["9457287", "Ouzinkie", "", 57.922, -152.498],
+    ["9457262", "Spruce Island (north side)", "", 57.938, -152.417],
+    ["9457391", "Port Lions", "", 57.873, -152.867],
+    ["9457401", "Kizhuyak Bay", "", 57.82, -152.9],
+    ["9457376", "Uzkosti Point, Whale Passage", "", 57.928, -152.812],
+    ["9457493", "Terror Bay", "", 57.744, -153.195],
+    ["9457535", "West Raspberry Island", "", 58.107, -153.34],
+    ["TWC2025", "Kazakof Bay", "", 58.133, -152.567],
+    ["TWC2023", "Izhut Bay", "", 58.217, -152.317],
+    ["TWC2021", "Marmot Island", "", 58.233, -151.867],
+    ["TWC2085", "Malina Bay", "", 58.183, -152.95],
+    ["9457201", "Seal Bay", "", 58.372, -152.238],
+    ["9457271", "Perenosa Bay", "", 58.357, -152.448],
+    ["9457313", "Port William, Shuyak", "", 58.49, -152.584],
+    ["9457351", "Ugak Bay (Saltery Cove)", "", 57.482, -152.718],
+    ["9457527", "Old Harbor", "", 57.203, -153.304],
+    ["TWC2047", "Three Saints Bay", "", 57.117, -153.517],
+    ["9457634", "Japanese Bay", "", 56.96, -153.687],
+    ["9457804", "Alitak", "", 56.897, -154.248],
+    ["9457798", "Olga Bay", "", 57.162, -154.228],
+    ["9457724", "Larsen Bay", "", 57.533, -153.99],
+    ["9457648", "Zachar Bay", "", 57.548, -153.735],
+    ["TWC2067", "Village Islands, Uganik Bay", "", 57.783, -153.55],
+    ["9456901", "Aguchik Island, Kukak Bay area", "", 58.29, -154.27]
+  ],
+  "towns": [
+    ["Kodiak", 57.79, -152.407],
+    ["Chiniak", 57.613, -152.2],
+    ["Ouzinkie", 57.924, -152.502],
+    ["Port Lions", 57.867, -152.882],
+    ["Old Harbor", 57.203, -153.304],
+    ["Larsen Bay", 57.537, -153.983],
+    ["Karluk", 57.57, -154.455],
+    ["Akhiok", 56.945, -154.17]
+  ],
+  "airports": [
+    ["PADQ", "Kodiak Airport"],
+    ["PAKH", "Akhiok Airport"]
+  ]
+}

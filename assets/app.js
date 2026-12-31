@@ -290,12 +290,12 @@ const S = {};
     const lo = Math.min(...v), hi = Math.max(...v), f = x => x.toLocaleString('en-US');
     return hi === 0 ? 'Snow level: sea level' : lo === hi ? `Snow level: ${f(hi)} ft` : `Snow level: ${lo ? f(lo) : 'sea level'} to ${f(hi)} ft`;
   }
-  /* The green map spots are listed here too. Each one's forecast is only downloaded when it is picked. */
+  /* The green map spots are listed here too. To keep the page light, a place's forecast is only downloaded when it is picked. */
   const landSpots = () => (S.d.landSpots ??= (S.d.spots || []).filter(s => s.land).map(s => ({name: s.name, id: s.id, lat: s.lat, lon: s.lon, url: pointUrl(s), periods: [], alerts: [], hourly: []})));
   const spotsBy = () => { const a = landSpots().map(s => [s, miles(s.lat, s.lon)]).sort((p, q) => p[0].name.localeCompare(q[0].name)); return [a.filter(p => p[1] <= 60).map(p => p[0]), a.filter(p => p[1] > 60).map(p => p[0])]; };
   const place = v => (v.startsWith('spot-') ? landSpots().find(x => x.id === v) : S.d.towns.find(x => x.name === v)) || S.d.towns.find(x => x.name === R().town) || S.d.towns[0];
   async function loadSpot(w) {
-    try { const r = await fetch(`${AREA.data}stations/${encodeURIComponent(w.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; const d = await r.json(); Object.assign(w, d.town ? {periods: d.town.periods, alerts: d.town.alerts, made: d.town.made} : {made: d.made}, {hourly: d.forecast || []}); } catch { /* shown as not loaded */ }
+    try { const r = await fetch(`${AREA.data}${w.file || `stations/${encodeURIComponent(w.id)}.json`}?t=${S.d.made}`); if (!r.ok) throw 0; const d = await r.json(); Object.assign(w, d.town ? {periods: d.town.periods, alerts: d.town.alerts, made: d.town.made} : {made: d.made}, {hourly: d.forecast || []}); } catch { /* shown as not loaded */ }
     w.loaded = true;
   }
   let townSel = R().town;
@@ -304,10 +304,10 @@ const S = {};
     const [spots, farSpots] = spotsBy(), towns = more.land ? [...close, ...far] : close, listed = more.land ? [...spots, ...farSpots] : spots;
     if (!towns.some(x => x.name === townSel) && !listed.some(x => x.id === townSel)) townSel = R().town;
     const w = place(townSel), t = now(), opt = (v, n) => `<option value="${esc(v)}"${v === (w.id || w.name) ? ' selected' : ''}>${esc(n)}</option>`;
-    if (w.id && !w.loaded) loadSpot(w).then(() => { if (place(townSel) === w) { if ($('#land').open) land(el); refreshHints(); } });
+    const waiting = (w.id || w.file) && !w.loaded; if (waiting) loadSpot(w).then(() => { if (place(townSel) === w) { if ($('#land').open) land(el); refreshHints(); } });
     el.innerHTML = `<label class="pick" for="townSel">Location<select id="townSel"><optgroup label="Communities">${towns.map(x => opt(x.name, x.name)).join('')}</optgroup>${listed.length ? `<optgroup label="Other land spots">${listed.map(x => opt(x.id, x.name)).join('')}</optgroup>` : ''}</select></label>` + moreBtn('land', `More locations (${far.length + farSpots.length})`) + w.alerts.map(a => `<span class="alert ${sev(a.name)}">${link(a.url, a.name)}</span>`).join('') + '<div class="hourly"></div>'
       + (w.periods.length ? `<table class="town"><thead><tr><th>Period</th><th>Temp</th><th>Wind (mph)</th><th>Gust</th><th>Sky</th><th>Precip</th></tr></thead><tbody>${w.periods.map((p, i) => `<tr><td>${esc(p.name)}${/rain|snow|shower|drizzle|fog|sleet|ice|freez|thunder|flurr|wint|haze|smoke|wind|bliz/i.test(p.wx || '') ? `<small>${esc(p.wx)}</small>` : ''}${snowText(w, i) ? `<small class="snow">${snowText(w, i)}</small>` : ''}</td><td>${p.label === 'High' ? 'High' : 'Low'} ${p.temp}°</td><td>${p.wind ? esc(shortTown(p.wind)) : '–'}</td><td>${p.gust ?? '–'}</td><td>${esc(skyPeriod(w, i)) || '–'}</td><td>${p.pop != null ? p.pop + '%' : '–'}</td></tr>`).join('')}</tbody></table><details class="txt"><summary>Full NWS wording</summary>${w.periods.map(p => `<p><b>${esc(p.name)}.</b> ${esc(p.text)}</p>`).join('')}</details>`
-        : `<p class="none">${w.id && !w.loaded ? 'Loading the forecast' : S.d.preview ? 'Not loaded in this preview. The live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
+        : `<p class="none">${waiting ? 'Loading the forecast' : S.d.preview ? 'Not loaded in this preview. The live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
       + `<p class="src">${w.made ? `Forecast made ${esc(full(Date.parse(w.made) / 1000))}. ` : ''}${link(w.url, 'View source: NWS forecast page')}${snowSeason() ? ' &nbsp; ' + link('https://www.weather.gov/aprfc/snowlvl', 'NWS Alaska snow level maps') : ''}</p>`;
     $('select', el).onchange = e => { townSel = e.target.value; land(el); refreshHints(); };
     onMore(el, e => { land(e); refreshHints(); });
@@ -330,7 +330,7 @@ const S = {};
     marine: () => zonesBy()[0].map(z => `${z.name}: ${z.alerts.length ? z.alerts[0].replace(/^(gale warning|small craft advisory|storm warning).*/i, '$1').toLowerCase() : 'no warnings'}`).join('. '),
     stations: () => { const b = nearStations()[0].filter(s => fresh(s.now) && s.now.wind != null).sort((x, y) => y.now.wind - x.now.wind)[0]; return b ? `Windiest near ${region}: ${b.name}, ${r0(b.now.wind)} kt${b.now.gust ? ` gusting ${r0(b.now.gust)}` : ''}` : `No current readings near ${region}`; },
     tides: () => { const x = tideNow(tideId); return `${x.s.name}: ${x.line}`; },
-    land: () => { const w = place(townSel), p = w.periods[0]; return p ? `${w.name}: ${p.label.toLowerCase()} ${p.temp}°F${w.alerts.length ? `. ${w.alerts.map(x => x.name).join(', ')}` : ''}` : `${w.name}: forecast not loaded`; },
+    land: () => { const w = place(townSel), p = w.periods[0] || w.first; return p ? `${w.name}: ${p.label.toLowerCase()} ${p.temp}°F${w.alerts.length ? `. ${w.alerts.map(x => x.name).join(', ')}` : ''}` : `${w.name}: forecast not loaded`; },
   };
   const PARTS = [['marine', 'Marine zone forecasts', marine], ['stations', 'Buoy and station data', stations], ['tides', 'Tides', tides], ['land', 'Land forecasts', land]];
   const refreshHints = () => document.querySelectorAll('[data-hint]').forEach(e => { e.textContent = hint[e.dataset.hint](); });
@@ -365,7 +365,6 @@ const S = {};
     document.body.dataset.layout = view; remember(want === 'auto' ? 'index' : view);
     regionSelect(() => { if (S.d) paint(view); });
     const sw = $('.switch'); sw.textContent = view === 'mobile' ? 'Desktop version' : 'Mobile version'; sw.href = AREA.pages + (view === 'mobile' ? 'desktop.html' : 'mobile.html');
-    const o = $('.other'); if (o) { o.textContent = AREA.other.name; o.href = AREA.other.page + '.html'; }
     load().then(() => build(view)).catch(() => { $('#updated').textContent = 'The data could not be loaded. Check your connection and reload.'; });
     let busy = false;
     const again = () => { if (document.hidden || busy || !S.d || document.activeElement?.tagName === 'SELECT') return; const was = S.d.made; busy = true; load().then(() => { if (S.d.made !== was) paint(view); else refreshHints(); }).catch(() => {}).finally(() => { busy = false; }); };

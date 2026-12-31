@@ -1,0 +1,62 @@
+{
+  "name": "Kachemak Bay",
+  "data": "data/kachemak",
+  "spots": "spots-kachemak.txt",
+  "outlines": "assets/zones_none.json",
+  "bbox": {"lat_min": 58.85, "lat_max": 60.3, "lon_min": -154.2, "lon_max": -150.6},
+  "skip": ["APXA2", "KCHA2", "SEQA2"],
+  "station_groups": ["Kachemak Bay", "Lower Cook Inlet", "Barren Islands and Kennedy Entrance"],
+  "stations": [
+    ["HMSA2", "Homer Spit", 59.602, -151.417, 0, 0],
+    ["HMRA2", "Homer (research reserve)", 59.601, -151.41, 0, 1],
+    ["OVIA2", "Seldovia tide station", 59.44, -151.72, 0, 1],
+    ["46108", "Lower Cook Inlet wave buoy", 59.598, -151.828, 1, 0],
+    ["FILA2", "Flat Island Light", 59.331, -151.995, 1, 0],
+    ["AUGA2", "Augustine Island", 59.378, -153.356, 1, 0],
+    ["AMAA2", "East Amatuli Island", 58.916, -151.952, 2, 0]
+  ],
+  "zones": [
+    ["PKZ741", "Kachemak Bay", 59.6, -151.55],
+    ["PKZ742", "Cook Inlet, Kalgin Island to Point Bede", 59.8, -152.35],
+    ["PKZ731", "Barren Islands East", 58.95, -151.55],
+    ["PKZ730", "West of Barren Islands and Kamishak Bay", 59.1, -153.1],
+    ["PKZ715", "Cape Cleare to Gore Point, out to 15 NM", 59.3, -150.2]
+  ],
+  "land_zones": [
+    ["AKZ721", "Southern Kachemak Bay", "Southern Kachemak", 59.4, -151.35],
+    ["AKZ722", "Southwest Kenai Peninsula", "SW Kenai Peninsula", 59.87, -151.45],
+    ["AKZ725", "Southern Kenai Mountains", "Kenai Mountains", 59.8, -150.4]
+  ],
+  "tides": [
+    ["9455558", "Homer", "", 59.601, -151.411],
+    ["9455500", "Seldovia", "", 59.44, -151.72],
+    ["9455556", "Halibut Cove", "", 59.597, -151.22],
+    ["9455595", "Bear Cove", "", 59.725, -151.023],
+    ["9455514", "Sadie Cove", "", 59.49, -151.365],
+    ["9455506", "Tutka Bay", "", 59.432, -151.357],
+    ["9455517", "Kasitsna Bay", "", 59.468, -151.565],
+    ["9455437", "Port Graham", "", 59.35, -151.827],
+    ["9455428", "Port Chatham", "", 59.213, -151.728],
+    ["9455399", "Picnic Harbor", "", 59.255, -151.42],
+    ["9455606", "Anchor Point", "", 59.772, -151.867],
+    ["TWC1979", "Cape Ninilchik", "", 60.017, -151.717],
+    ["9455653", "Ninilchik", "", 60.055, -151.682],
+    ["9455478", "Ushagat Island, Barren Islands", "", 58.947, -152.268],
+    ["9456525", "Iniskin Bay", "", 59.652, -153.468],
+    ["9456822", "Nordyke Island, Kamishak Bay", "", 59.178, -154.087]
+  ],
+  "towns": [
+    ["Homer", 59.643, -151.548],
+    ["Homer Spit", 59.603, -151.425],
+    ["Halibut Cove", 59.596, -151.235],
+    ["Seldovia", 59.438, -151.711],
+    ["Port Graham", 59.351, -151.83],
+    ["Nanwalek", 59.353, -151.92],
+    ["Anchor Point", 59.777, -151.831],
+    ["Ninilchik", 60.051, -151.669]
+  ],
+  "airports": [
+    ["PAHO", "Homer Airport"],
+    ["PASO", "Seldovia Airport"]
+  ]
+}

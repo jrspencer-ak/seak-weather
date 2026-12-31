@@ -87,7 +87,7 @@ def discover_stations(xml_text):
     """Every NDBC station inside the area, so new ones show up on their own."""
     b, known = CFG["bbox"], CFG["stations"]
     out = [dict(id=i, name=n, lat=la, lon=lo, group=g, town=t) for i, n, la, lo, g, t in known]
-    ids = {s["id"] for s in out}
+    ids = {s["id"] for s in out} | set(CFG.get("skip", []))      # skip: tide or water sensors with no weather
     if not xml_text:
         return out
     for el in ET.fromstring(xml_text).iter("station"):
@@ -665,20 +665,20 @@ def area():
     with ThreadPoolExecutor(4) as ex:
         tides = list(ex.map(tide, CFG["tides"]))
 
-    # Towns
-    old_w = {w["name"]: w for w in old.get("towns", [])}
+    # Towns. Each forecast is its own small file, downloaded only when that town is picked.
 
     def town(w):
         name, la, lo = w
-        was = old_w.get(name)
-        if was and was.get("periods") and "start" in was["periods"][0] and now - was.get("got", 0) < FORECAST_MAX_AGE:
-            return {**was, "hourly": [x for x in (hourly(la, lo) or {}).get("rows", []) if x[0] < now + 7 * 86400]}
-        r = attempt(f"town {name}", lambda: parse_town(json.loads(get(point_url(la, lo, "json")))))
-        if not r:
-            return was or dict(name=name, url=point_url(la, lo), periods=[], alerts=[], hourly=[])
+        file = "towns/" + re.sub(r"[^a-z0-9]+", "-", name.lower()) + ".json"
+        t = load(DATA / file, {}).get("town")
+        if not t or now - t["got"] >= FORECAST_MAX_AGE:
+            r = attempt(f"town {name}", lambda: parse_town(json.loads(get(point_url(la, lo, "json")))))
+            t = {**r, "got": now} if r else t
         h = hourly(la, lo) or {}
-        r.update(name=name, url=point_url(la, lo), got=now, hourly=[x for x in h.get("rows", []) if x[0] < now + 7 * 86400])
-        return r
+        save(DATA / file, dict(name=name, made=h.get("made"), town=t, forecast=[x for x in h.get("rows", []) if now - 3600 <= x[0] < now + 7 * 86400]))
+        first = (t or {}).get("periods") or [None]
+        return dict(name=name, url=point_url(la, lo), file=file, alerts=(t or {}).get("alerts", []), periods=[], hourly=[],
+                    first=first[0] and dict(label=first[0]["label"], temp=first[0]["temp"]))
     with ThreadPoolExecutor(4) as ex:
         towns = list(ex.map(town, CFG["towns"]))
 
@@ -688,12 +688,11 @@ def area():
     save(DATA / "grids.json", grids)
     save(DATA / "grid_cache4.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones, land_zones=land_zones,
-                                    tides=tides, towns=towns, problems=len(errors),
-                                    snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
+                                    tides=tides, towns=towns, problems=len(errors)))
 
     for e in errors:
         print("WARN", e)
-    good = [bool(obs), any(z["periods"] for z in zones), any(t["hilo"] for t in tides), any(w["periods"] for w in towns)]
+    good = [bool(obs), any(z["periods"] for z in zones), any(t["hilo"] for t in tides), any(w["first"] for w in towns)]
     print(f"stations {len(stations)}  current readings {sum(1 for s in stations if s['now'])}  warnings {len(errors)}")
     return any(good)
 
