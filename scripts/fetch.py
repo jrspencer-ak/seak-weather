@@ -419,6 +419,37 @@ def point_url(la, lo, kind=None):
     return f"https://forecast.weather.gov/MapClick.php?lat={la}&lon={lo}" + (f"&FcstType={kind}" if kind else "")
 
 
+# ---------- forecast spots (spots.txt) ----------
+MAX_SPOTS = 150
+
+
+def read_spots(text):
+    """One 'Name, latitude, longitude' per line, under a [Water] or [Land] heading. A bad line is reported and skipped, the rest still load."""
+    b, out, used, land = CFG["bbox"], [], set(), 0
+    for i, line in enumerate(text.lstrip("\ufeff").splitlines(), 1):
+        line = line.strip().replace("\u2212", "-")
+        if not line or line.startswith("#"):
+            continue
+        if line.lower() in ("[water]", "[land]"):
+            land = int(line.lower() == "[land]")
+            continue
+        p = [x.strip() for x in line.rsplit(",", 2)]
+        la, lo = (num(p[1]), num(p[2])) if len(p) == 3 else (None, None)
+        if la is None or lo is None or not p[0]:
+            errors.append(f"spots line {i} is not 'Name, latitude, longitude': {line[:60]}")
+        elif not (b["lat_min"] <= la <= b["lat_max"] and b["lon_min"] <= lo <= b["lon_max"]):
+            errors.append(f"spots line {i} is outside the map area (is the longitude negative?): {line[:60]}")
+        elif len(out) >= MAX_SPOTS:
+            errors.append(f"spots line {i} skipped, the limit is {MAX_SPOTS}")
+        else:
+            sid = "spot-" + (re.sub(r"[^a-z0-9]+", "-", p[0].lower()).strip("-") or str(i))
+            while sid in used:
+                sid += "-2"
+            used.add(sid)
+            out.append(dict(id=sid, name=p[0][:40], lat=la, lon=lo, land=land))
+    return out
+
+
 # ---------- tides (NOAA CO-OPS) ----------
 def parse_tides(obj):
     if "predictions" not in obj:
@@ -511,8 +542,8 @@ def area():
     cache = load(DATA / "grid_cache3.json", {})
     grids = load(DATA / "grids.json", {})
 
-    def hourly(la, lo):
-        key = f"{round(la * 50) / 50:.2f},{round(lo * 25) / 25:.2f}"
+    def hourly(la, lo, exact=False):         # hand-picked spots always use their own NWS grid square
+        key = f"{la:.4f},{lo:.4f}" if exact else f"{round(la * 50) / 50:.2f},{round(lo * 25) / 25:.2f}"
         hit = cache.get(key)
         if hit and now - hit["got"] < FORECAST_MAX_AGE:
             return hit
@@ -553,6 +584,16 @@ def area():
 
     with ThreadPoolExecutor(6) as ex:
         stations = list(ex.map(station, stations))
+
+    # Forecast spots picked by hand
+    spots = attempt("spots file", lambda: read_spots((ROOT / CFG.get("spots", "spots.txt")).read_text()), [])
+
+    def spot_forecast(s):
+        fc = hourly(s["lat"], s["lon"], exact=True) or {}
+        save(DATA / "stations" / f"{s['id']}.json", dict(id=s["id"], made=fc.get("made"),
+             forecast=[r for r in fc.get("rows", []) if now - 3600 <= r[0] < now + 3 * 86400]))
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(spot_forecast, spots))
 
     # Marine zones
     old_z = {z["id"]: z for z in old.get("zones", [])}
@@ -614,7 +655,7 @@ def area():
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
     save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
-    save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, zones=zones,
+    save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones,
                                     tides=tides, gauge=level, towns=towns, mountain=snow, problems=len(errors),
                                     snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
 

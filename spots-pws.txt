@@ -1,0 +1,7 @@
+# NWS forecast spots for the Prince William Sound map.
+# One spot per line: Name, latitude, longitude
+# Longitude needs its minus sign. Lines starting with # are ignored.
+# Spots under [Water] get blue dots, spots under [Land] get green dots.
+# To get a spot's numbers, press and hold on the wind map (right-click on a computer).
+
+[Water]

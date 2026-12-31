@@ -62,11 +62,32 @@ const S = {};
   const moreBtn = (id, text, less = `Show only near ${region}`) => `<button type="button" class="more-btn" data-more="${id}" aria-expanded="${!!more[id]}">${more[id] ? less : text}</button>`;
   const onMore = (el, redraw) => el.querySelectorAll('[data-more]').forEach(b => { b.onclick = () => { more[b.dataset.more] = !more[b.dataset.more]; redraw(el); $(`[data-more="${b.dataset.more}"]`, el)?.focus({preventScroll: true}); }; });
 
+  /* ---------- sunrise and sunset ---------- (NOAA solar equations, good to about a minute for a flat horizon) */
+  function sun(lat, lon, t) {                 // for the day whose midday is closest to t, in seconds
+    const rad = Math.PI / 180, noon0 = Math.round((t / 86400) - .5 + lon / 360) * 86400 + 43200 - lon * 240;
+    const solve = side => {
+      let at = noon0;
+      for (let i = 0; i < 4; i++) {
+        const T = (at / 86400 - 10957.5) / 36525, m = 357.52911 + 35999.05029 * T, l = 280.46646 + 36000.76983 * T;
+        const c = (1.914602 - .004817 * T) * Math.sin(m * rad) + .019993 * Math.sin(2 * m * rad) + .000289 * Math.sin(3 * m * rad);
+        const node = (125.04 - 1934.136 * T) * rad, lam = (l + c - .00569 - .00478 * Math.sin(node)) * rad, ob = (23.43929 - .01300 * T + .00256 * Math.cos(node)) * rad;
+        const dec = Math.asin(Math.sin(ob) * Math.sin(lam)), e = .016709, y = Math.tan(ob / 2) ** 2, L2 = 2 * l * rad, M = m * rad;
+        const eot = 240 / rad * (y * Math.sin(L2) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(L2) - .5 * y * y * Math.sin(2 * L2) - 1.25 * e * e * Math.sin(2 * M));
+        const h = (Math.cos(90.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+        if (Math.abs(h) > 1) return null;
+        at = noon0 - eot + side * Math.acos(h) / rad * 240;
+      }
+      return Math.round(at);
+    };
+    const rise = solve(-1), set = solve(1); return rise == null || set == null ? null : {rise, set};
+  }
+  const sunDay = (s, t) => sun(s.lat, s.lon, t + (13 - +hour24(t)) * 3600);      // by Alaska calendar day
+
   /* ---------- plots ---------- */
   function plot(el, c) {
     const box = document.createElement('div'); box.className = 'plot';
     box.innerHTML = `<h4>${esc(c.title)}<span></span></h4><svg role="img" aria-label="${esc(c.title)}"></svg>`; el.append(box);
-    const svg = $('svg', box), out = $('span', box), H = c.h || 150, L = c.left || 30, R = 8, T = 10, B = 24;
+    const svg = $('svg', box), out = $('span', box), H = c.h || 150, L = c.left || 30, R = 8, T = c.sun ? 40 : 10, B = 24;
     const pts = c.series.flatMap(s => s.pts.map(p => p[1])).filter(v => v != null);
     let lo = c.min ?? Math.min(...pts), hi = c.max ?? Math.max(...pts, c.atLeast ?? -1e9);
     const step = [1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 2000].find(s => (hi - lo) / s <= 4.5) || 5000;
@@ -90,6 +111,11 @@ const S = {};
         if (s.kind === 'bars') { const w = Math.max(1, X(3600) - X(0) - 1); g += s.pts.map(([t, v]) => v ? `<rect class="fill" x="${X(t)}" y="${Y(v)}" width="${w}" height="${Y(lo) - Y(v)}"/>` : '').join(''); }
         else if (s.kind === 'area') { const p = s.pts; g += `<path class="fill" d="${path(p)}L${X(p[p.length - 1][0])} ${H - B}L${X(p[0][0])} ${H - B}Z"/><path class="ln" d="${path(p)}"/>`; }
         else { g += `<path class="${s.cls || 'ln'}" d="${path(s.pts)}"/>`; if (s.dots) g += s.pts.map(([t, v]) => v == null ? '' : `<circle class="dotg" r="2.4" cx="${X(t)}" cy="${Y(v)}"/>`).join(''); }
+      }
+      if (c.sun) {                              // night is shaded, sunrise and sunset are labeled above the plot
+        const x = t => X(Math.max(c.t0, Math.min(c.t1, t)));
+        for (let i = 0; i <= c.sun.length; i++) { const a = i ? c.sun[i - 1].set : c.t0, b = c.sun[i]?.rise ?? c.t1; if (x(b) > x(a)) g += `<rect class="night" x="${x(a)}" y="${T}" width="${x(b) - x(a)}" height="${H - B - T}"/>`; }
+        for (const [t, n] of c.sun.flatMap(s => [[s.rise, 'Sunrise'], [s.set, 'Sunset']])) if (t > c.t0 && t < c.t1) { const p = Math.max(L + 4, Math.min(W - 27, X(t))); g += `<line class="sunl" x1="${X(t)}" x2="${X(t)}" y1="${T - 6}" y2="${H - B}"/><text class="sunt" x="${p}" y="14" text-anchor="middle">${n}<tspan x="${p}" dy="15">${clock(t).replace(/\s/g, '').toLowerCase()}</tspan></text>`; }
       }
       if (c.freeze && lo < 32 && hi > 32) g += `<line x1="${L}" x2="${W - R}" y1="${Y(32)}" y2="${Y(32)}" stroke="#2f7fd1" stroke-width="1.5"/><text x="${W - R}" y="${Y(32) - 4}" text-anchor="end">Freezing</text>`;
       const n = now();
@@ -139,11 +165,13 @@ const S = {};
     const h = s.hilo; if (h.length < 2) return;
     const t0 = Math.max(h[0][0], t - 6 * 3600), t1 = Math.min(h[h.length - 1][0], t0 + 30 * 3600), pts = [];
     for (let k = t0; k <= t1; k += 600) pts.push([k, height(h, k)]);
-    plot($('.curve', el), {title: 'Tide', h: 220, t0, t1, series: [{kind: 'area', pts}], atLeast: Math.max(...h.map(x => x[1])) + 1.5, dot: k => height(h, k) ?? 0, marks: h,
+    const suns = [-1, 0, 1, 2].map(k => sunDay(s, t0 + k * 86400)).filter(Boolean), up = sunDay(s, t);
+    if (up) $('.curve', el).insertAdjacentHTML('afterend', `<p class="src">Today: sunrise ${esc(clock(up.rise))}, sunset ${esc(clock(up.set))}, ${Math.floor((up.set - up.rise) / 3600)} hr ${Math.floor((up.set - up.rise) % 3600 / 60)} min of daylight.</p>`);
+    plot($('.curve', el), {title: 'Tide', h: 250, sun: suns.length === 4 ? suns : null, t0, t1, series: [{kind: 'area', pts}], atLeast: Math.max(...h.map(x => x[1])) + 1.5, dot: k => height(h, k) ?? 0, marks: h,
       read: k => `${esc(dayClock(k))}: ${(height(h, k) ?? 0).toFixed(1)} ft`});
     const days = {}; for (const x of h) (days[dayName(x[0])] ??= []).push(x);
     const today = dayName(t), keys = Object.keys(days); const from = Math.max(0, keys.indexOf(today));
-    $('.days', el).innerHTML = `<table><thead><tr><th>Day</th><th>High</th><th>Low</th></tr></thead><tbody>${keys.slice(from, from + 7).map(d => `<tr><td>${esc(d)}</td>${['H', 'L'].map(k => `<td>${days[d].filter(x => x[2] === k).map(x => `${esc(clock(x[0]))}, <b>${x[1].toFixed(1)} ft</b>`).join('<br>') || '–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('.days', el).innerHTML = `<table><thead><tr><th>Day</th><th>High</th><th>Low</th></tr></thead><tbody>${keys.slice(from, from + 7).map(d => `<tr><td>${esc(d)}${(u => u ? `<small>Sun ${esc(clock(u.rise))} to ${esc(clock(u.set))}</small>` : '')(sunDay(s, days[d][0][0]))}</td>${['H', 'L'].map(k => `<td>${days[d].filter(x => x[2] === k).map(x => `${esc(clock(x[0]))}, <b>${x[1].toFixed(1)} ft</b>`).join('<br>') || '–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   }
 
   /* ---------- shorter wording for the tables ----------
@@ -283,7 +311,7 @@ const S = {};
     tideId = R().tide; townSel = R().town; zoneSel = 'all';
   };
   const regionSelect = after => { const el = $('#regionSel'); el.innerHTML = Object.keys(REGIONS).map(n => `<option${n === region ? ' selected' : ''}>${n}</option>`).join(''); el.onchange = () => { setRegion(el.value); el.blur(); after(); }; };
-  Object.assign(S, {regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, stationUrl, sourceName, snowUrl, snowNow, snowPlot, delta, pointUrl, load, remember});
+  Object.assign(S, {sun, regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, stationUrl, sourceName, snowUrl, snowNow, snowPlot, delta, pointUrl, load, remember});
   const want = document.body.dataset.view;
   if (want) {
     const view = want === 'auto' ? (innerWidth < 821 ? 'mobile' : 'desktop') : want;

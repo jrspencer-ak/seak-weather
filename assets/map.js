@@ -53,6 +53,38 @@
     show(head(s.name + ' snow') + `<div class="facts"><div><b>${ok ? s.depth + ' in' : '–'}</b>Snow depth</div><div><b>${ok ? S.delta(s.d1) : '–'}</b>1 day, in</div><div><b>${ok ? S.delta(s.d7) : '–'}</b>7 days, in</div><div><b>${s.swe == null ? '–' : s.swe + ' in'}</b>Water in snow</div><div><b>${s.temp == null ? '–' : r0(s.temp) + '°F'}</b>Air</div><div><b>${s.elev.toLocaleString('en-US')} ft</b>Elevation</div></div><div class="sp"></div><p class="src">${s.t ? `${ok ? 'Depth read' : '<b>Last depth reading</b>'} ${esc(full(s.t))}. ` : ''}${link(S.snowUrl(s), 'View source: USDA SNOTEL page')}</p>`);
     S.snowPlot($('.sp', panel), s);
   }
+  /* ---------- forecast spots ---------- (listed in spots.txt and spots-pws.txt) */
+  async function spot(s) {
+    openId = s.id; const src = `<p class="src">${link(S.pointUrl(s), 'View source: NWS point forecast')}</p>`;
+    show(head(s.name) + '<div class="more"><p class="none">Loading the NWS forecast</p></div>');
+    let d; try { const r = await fetch(`${AREA.data}stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { d = null; }
+    if (openId !== s.id) return;
+    const t = now(), fut = (d?.forecast || []).filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), box = $('.more', panel);
+    if (!fut.length) { box.innerHTML = '<p class="none">This forecast could not be loaded. Use the source link.</p>' + src; return; }
+    // One extra column: waves on the water, snow level on land, when NWS gives them
+    const [label, cell] = !s.land && fut.some(r => r[7] != null) ? ['Waves', r => r[7] == null ? '–' : r0(r[7]) + ' ft'] : s.land && fut.some(r => r[8] != null) ? ['Snow level', r => r[8] == null ? '–' : (Math.round(r[8] / 100) * 100).toLocaleString('en-US') + ' ft'] : [];
+    box.innerHTML = `<p class="src">NWS forecast for this spot, not a measurement.</p><div class="b"></div><table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th>${label ? `<th>${label}</th>` : ''}<th>Air °F</th><th>Precip</th></tr></thead><tbody>${rows(fut, 10800).map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td>${label ? `<td>${cell(r)}</td>` : ''}<td>${r[5] == null ? '–' : r0(r[5]) + '°'}</td><td>${r[4] == null ? '–' : r[4] + '%'}<small>${esc(r[6])}</small></td></tr>`).join('')}</tbody></table>${d.made ? `<p class="src">Forecast made ${esc(full(Date.parse(d.made) / 1000))}.</p>` : ''}${src}`;
+    S.windPlot($('.b', panel), fut, 'Forecast wind (kt)', fut[0][0], fut[fut.length - 1][0]);
+  }
+  // Press and hold, or right-click, gives any point's coordinates and its NWS page
+  map.on('contextmenu', e => {
+    const la = e.latlng.lat.toFixed(3), lo = e.latlng.wrap().lng.toFixed(3), text = `${la}, ${lo}`; openId = 'point';
+    show(head('This point') + `<div class="facts"><div><b>${text}</b>Latitude, longitude</div></div><p><button type="button" class="btn copy">Copy coordinates</button></p><p class="src">${link(S.pointUrl({lat: la, lon: lo}), 'Open the NWS forecast for this point')}</p>`);
+    $('.copy', panel).onclick = async ev => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed. Select the numbers above.'; } };
+  });
+  // Every spot by name, since some sit under a station's arrow until the map is zoomed in
+  const list = document.createElement('select'); list.id = 'spots'; list.hidden = true; list.setAttribute('aria-label', 'Forecast spots'); baseBtn.after(list);
+  const fillList = () => {
+    const a = [...(S.d.spots || [])].sort((p, q) => p.name.localeCompare(q.name)); list.hidden = !a.length;
+    const group = (label, b) => b.length ? `<optgroup label="${label}">${b.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</optgroup>` : '';
+    list.innerHTML = '<option value="">Forecast spots</option>' + group('Water', a.filter(s => !s.land)) + group('Land', a.filter(s => s.land));
+  };
+  list.onchange = () => {
+    const s = S.d.spots.find(x => x.id === list.value); list.value = ''; list.blur(); if (!s) return;
+    const z = Math.max(map.getZoom(), 11), p = map.project([s.lat, s.lon], z), side = innerWidth > 820;      // keep the spot clear of the panel
+    map.setView(map.unproject(p.add(side ? [200, 0] : [0, map.getSize().y * .27]), z), z); spot(s);
+  };
+  const pin = '<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 31C12 31 23 19 23 11.5A11 11 0 0 0 1 11.5C1 19 12 31 12 31Z" stroke="#fff" stroke-width="2"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg>';
   const zone = z => { openId = z.id; show(head(z.name) + S.zoneHtml(z, false)); };
 
   /* ---------- arrows ---------- */
@@ -75,6 +107,7 @@
       if (hit && z < 13) hit.o.m.push(s); else { take(me, q); shown.push(q); }
     }
     const snows = (S.d.mountain || []).filter(s => { const k = box(at(s), -26, -13, 52, 26); if (!(S.snowNow(s) || z >= 9) || z < 9 && hits(k)) return false; take(k, {m: []}); return true; });
+    const spots = z < 8 ? [] : S.d.spots || [], pins = new Set(z < 10 ? [] : spots.filter(s => { const k = box(at(s), -12, -32, 24, 32); if (hits(k)) return false; take(k, {m: []}); return true; }));    // dots until there is room for pins
     const top = new Map(shown.map(q => [q.s.id, q]));
     for (const s of [...list].reverse()) {
       const big = top.has(s.id), n = s.now, ok = fresh(n) && n.wind != null;
@@ -91,6 +124,11 @@
         take(k, {m: []}); L.tooltip({permanent: true, direction: dir, className: cls, pane: 'names', offset: [x, y]}).setLatLng([la, lo]).setContent(style ? `<span style="${style}">${esc(text_)}</span>` : esc(text_)).addTo(names); return;
       }
     };
+    for (const s of spots) {
+      const big = pins.has(s);
+      L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'st spot' + (s.land ? ' land' : ''), iconSize: big ? [36, 40] : [28, 28], iconAnchor: big ? [18, 38] : [14, 14], html: big ? pin : '<i class="dot"></i>'}), zIndexOffset: big ? 3000 : 400, title: s.name + ' forecast', alt: s.name + ' forecast'}).on('click', () => spot(s)).addTo(layer);
+      if (z >= 10) name(s.name, s.lat, s.lon, 'town', big ? [['right', 13, -18], ['left', -13, -18], ['center', 0, 10], ['center', 0, -42]] : [['right', 9, 0], ['left', -9, 0], ['center', 0, 16], ['center', 0, -16]], s.name.length * 7.2, 18);
+    }
     for (const [n, la, lo, min] of TOWNS) if (z >= min) name(n, la, lo, 'town', [['right', 2, 0], ['left', -2, 0], ['right', 2, 26], ['right', 2, -26], ['left', -2, 26], ['left', -2, -26], ['right', 22, 0], ['left', -22, 0], ['right', 2, 40], ['right', 2, -40]], n.length * 7.5, 18);
     for (const s of snows) L.marker([s.lat, s.lon], {icon: L.divIcon({className: 'sn', iconSize: [0, 0], html: `<span>${S.snowNow(s) ? s.depth + ' in' : 'Snow'}</span>`}), zIndexOffset: 500, title: `${s.name} snow depth`, alt: `${s.name} snow depth`}).on('click', () => snow(s)).addTo(layer);
     if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16, onTopo && q.alerts.length ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${alertColor(q)};color:${alertColor(q) === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
@@ -121,7 +159,7 @@
       zoneLayers.push(L.polygon(g.map(p => p.map(r => r.map(([x, y]) => [y, x]))), {pane: 'zones', color: '#1d5672', weight: 1.2, dashArray: '5 4', stroke: !onTopo, fillColor: f, fillOpacity: onTopo ? (far && z.alerts.length ? .25 : 0) : z.alerts.length ? .22 : .05}).on('click', e => { L.DomEvent.stopPropagation(e); if (panel.hidden) zone(z); else close(); }).addTo(map));
     }
   }
-  const legend = () => { $('#legend').innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>${topo && works ? 'Zone names turn' : 'Shaded water:'} <span style="color:light-dark(#a3001f,#ff9aa8)">${topo && works ? 'red for gale' : 'gale'}</span> or <span style="color:light-dark(#7a5b00,#ffd54a)">${topo && works ? 'yellow for small craft' : 'small craft'}</span>. Tap ${topo && works ? 'water' : ''} for the forecast.<br>Blue box: snow depth.`; };
+  const legend = () => { $('#legend').innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>${topo && works ? 'Zone names turn' : 'Shaded water:'} <span style="color:light-dark(#a3001f,#ff9aa8)">${topo && works ? 'red for gale' : 'gale'}</span> or <span style="color:light-dark(#7a5b00,#ffd54a)">${topo && works ? 'yellow for small craft' : 'small craft'}</span>. Tap ${topo && works ? 'water' : ''} for the forecast.<br>Blue box: snow depth.${S.d?.spots?.length ? '<br>Dot or pin: NWS forecast,<br>blue on water, green on land.' : ''}<br>Hold anywhere for its NWS link.`; };
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
   let edges = null, asked = null, ready = false;
   const redraw = () => { legend(); if (ready) { zones(); arrows(); } };
@@ -140,8 +178,8 @@
   baseBtn.onclick = () => { topo = !topo || works === false; saved(topo ? 'topo' : 'simple'); if (topo) { works = null; misses = 0; tiles.redraw(); } base(); };
   base();
   Promise.all([S.load(), get(AREA.data + 'zones.json').catch(() => get(AREA.outlines))]).then(([, z]) => {
-    zl = z; ready = true; if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
+    zl = z; ready = true; fillList(); if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
     redraw(); map.on('zoomend', () => { zones(); arrows(); });
-    setInterval(() => { if (!document.hidden) { const was = S.d.made; S.load().then(() => { if (S.d.made !== was) { zones(); arrows(); } }).catch(() => {}); } }, 300000);
+    setInterval(() => { if (!document.hidden) { const was = S.d.made; S.load().then(() => { if (S.d.made !== was) { legend(); fillList(); zones(); arrows(); } }).catch(() => {}); } }, 300000);
   }).catch(() => { $('#updated').textContent = 'The map data could not be loaded. Reload to try again.'; });
 }

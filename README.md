@@ -24,6 +24,10 @@ Marine zone forecasts, station readings, tides, town forecasts, snow depth and a
 
 Edit `scripts/config.json` (Southeast) or `scripts/config-pws.json` (Prince William Sound) to add or remove stations, zones, tide locations or towns. The region menus are in `assets/area-seak.js` and `assets/area-pws.js`. New NDBC stations inside the area are picked up automatically.
 
+## Forecast spots on the map
+
+The dots and pins come from `spots.txt` (Southeast) and `spots-pws.txt` (Prince William Sound), one `Name, latitude, longitude` per line under a `[Water]` or `[Land]` heading. Press and hold on the wind map to read any point's coordinates. Bad lines are skipped and named in the Actions log.
+
 ## Keep in mind
 
 - GitHub turns off scheduled runs after 60 days with no changes to the repository. It emails first. To turn it back on, open **Actions** and select **Enable workflow**.

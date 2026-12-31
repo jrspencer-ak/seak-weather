@@ -1,6 +1,7 @@
 {
   "name": "Prince William Sound",
   "data": "data/pws",
+  "spots": "spots-pws.txt",
   "outlines": "assets/zones_approx-pws.json",
   "gauge": ["9454050", "9454240", "9454949"],
   "bbox": {"lat_min": 59.4, "lat_max": 61.4, "lon_min": -149.0, "lon_max": -143.9},
