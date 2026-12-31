@@ -231,6 +231,7 @@ const S = {};
 
   /* ---------- towns ---------- */
   const feet = v => v < 100 ? 0 : Math.round(v / 100) * 100;
+  const snowSeason = () => { const m = +new Date(now() * 1000).toLocaleString('en-US', {timeZone: 'America/Juneau', month: 'numeric'}); return m >= 10 || m <= 3; };      // same October to March window as fetch.py
   function snowText(w, i) {                  // range of NWS snow level inside one forecast period
     const a = w.periods[i].start, b = w.periods[i + 1]?.start ?? a + 43200, v = w.hourly.filter(r => r[0] >= a && r[0] < b && r[8] != null).map(r => feet(r[8]));
     if (!v.length) return '';
@@ -245,7 +246,7 @@ const S = {};
     el.innerHTML = pick('townSel', 'Community', (more.land ? [...close, ...far] : close).map(x => [x.name, x.name]), w.name) + moreBtn('land', `More communities (${far.length})`) + w.alerts.map(a => `<span class="alert ${sev(a.name)}">${link(a.url, a.name)}</span>`).join('') + '<div class="hourly"></div>'
       + (w.periods.length ? `<table><thead><tr><th>Period</th><th>Temp</th><th>Wind (mph)</th><th>Gust</th><th>Precip</th></tr></thead><tbody>${w.periods.map((p, i) => `<tr><td>${esc(p.name)}<small>${esc(p.wx)}</small>${snowText(w, i) ? `<small class="snow">${snowText(w, i)}</small>` : ''}</td><td>${p.label === 'High' ? 'High' : 'Low'} ${p.temp}°</td><td>${p.wind ? esc(shortTown(p.wind)) : '–'}</td><td>${p.gust ?? '–'}</td><td>${p.pop != null ? p.pop + '%' : '–'}</td></tr>`).join('')}</tbody></table><details class="txt"><summary>Full NWS wording</summary>${w.periods.map(p => `<p><b>${esc(p.name)}.</b> ${esc(p.text)}</p>`).join('')}</details>`
         : `<p class="none">${S.d.preview ? 'Not loaded in this preview. The live site fills in every town.' : 'This forecast could not be loaded. Use the source link.'}</p>`)
-      + `<p class="src">${w.made ? `Forecast made ${esc(full(Date.parse(w.made) / 1000))}. ` : ''}${link(w.url, 'View source: NWS forecast page')} &nbsp; ${link('https://www.weather.gov/aprfc/snowlvl', 'NWS Alaska snow level maps')}</p>`;
+      + `<p class="src">${w.made ? `Forecast made ${esc(full(Date.parse(w.made) / 1000))}. ` : ''}${link(w.url, 'View source: NWS forecast page')}${snowSeason() ? ' &nbsp; ' + link('https://www.weather.gov/aprfc/snowlvl', 'NWS Alaska snow level maps') : ''}</p>`;
     $('select', el).onchange = e => { townSel = e.target.value; land(el); refreshHints(); };
     onMore(el, e => { land(e); refreshHints(); });
     const h = w.hourly.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), box = $('.hourly', el);

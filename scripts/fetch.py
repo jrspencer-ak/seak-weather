@@ -343,6 +343,12 @@ def describe(value):
     return ", ".join(dict.fromkeys(out)).capitalize()
 
 
+def snow_season(ts):
+    """Snow level is only shown for October 1 through March 31, Alaska time."""
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ts, ZoneInfo("America/Juneau")).month in (10, 11, 12, 1, 2, 3)
+
+
 def parse_grid(obj, now, days=7):
     """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft, snow level ft]."""
     p, cols = obj["properties"], {}
@@ -366,7 +372,7 @@ def parse_grid(obj, now, days=7):
         t, n = span(v["validTime"])
         for k in range(n):
             wx[t + 3600 * k] = describe(v["value"])
-    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t), cols["snowLevel"].get(t)]
+    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t), cols["snowLevel"].get(t) if snow_season(t) else None]
             for t in sorted(cols["windSpeed"]) if now - 7200 <= t < now + days * 86400]
     if not rows:
         raise ValueError("the grid data has no current hours")
