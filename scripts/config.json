@@ -91,6 +91,24 @@
     ["PKZ671", "Cape Fairweather to Icy Cape, 15 to 80 NM", 58.9, -140.3],
     ["PKZ672", "Icy Cape to Cape Suckling, 15 to 80 NM", 59.3, -142.3]
   ],
+  "land_zones": [
+    ["AKZ317", "City and Borough of Yakutat", "Yakutat Borough", 59.75, -139.0],
+    ["AKZ318", "Municipality of Skagway", "Skagway Municipality", 59.56, -135.2],
+    ["AKZ319", "Haines Borough and Klukwan", "Haines Borough", 59.2, -135.95],
+    ["AKZ320", "Glacier Bay", "Glacier Bay land", 58.75, -136.65],
+    ["AKZ321", "Eastern Chichagof Island", "Eastern Chichagof", 57.95, -135.35],
+    ["AKZ322", "Cape Fairweather to Lisianski Strait", "Outer Coast", 58.5, -137.2],
+    ["AKZ323", "City and Borough of Sitka", "Sitka Borough", 57.15, -135.0],
+    ["AKZ324", "Admiralty Island", "Admiralty Island", 58.08, -134.42],
+    ["AKZ325", "City and Borough of Juneau", "Juneau Borough", 58.47, -134.4],
+    ["AKZ326", "Petersburg Borough", "Petersburg Borough", 57.1, -133.1],
+    ["AKZ327", "Western Kupreanof Island and Kuiu Island", "Kupreanof and Kuiu", 56.8, -133.75],
+    ["AKZ328", "Prince of Wales Island", "Prince of Wales", 55.7, -132.85],
+    ["AKZ329", "City and Borough of Wrangell", "Wrangell Borough", 56.3, -132.0],
+    ["AKZ330", "Ketchikan Gateway Borough", "Ketchikan Borough", 55.6, -131.25],
+    ["AKZ331", "City of Hyder", "Hyder", 56.0, -130.2],
+    ["AKZ332", "Annette Island", "Annette Island", 55.13, -131.45]
+  ],
   "tides": [
     ["9452263", "Auke Bay", "", 58.38, -134.65],
     ["9452210", "Juneau", "", 58.299, -134.411],

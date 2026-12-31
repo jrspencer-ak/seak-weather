@@ -211,6 +211,15 @@ const S = {};
 <details class="txt"><summary>Full NWS wording</summary>${z.periods.map(p => `<p><b>${esc(nice(p.name))}.</b> ${esc(p.text)}</p>`).join('')}</details>` : '<p class="none">This forecast could not be loaded. Use the source link.</p>')
       + `<p class="src">${z.issued_ts ? `Issued ${esc(full(z.issued_ts))}. ` : ''}${link(zoneUrl(z.id), 'View source: NWS zone page')}</p></section>`;
   }
+  // Land zones use the same layout, with weather, temperature and wind in mph
+  const shortTemp = s => (s || '').replace(/\bHighs\b/g, 'High').replace(/\bLows\b/g, 'Low').replace(/\bhighs\b/g, 'high').replace(/\blows\b/g, 'low').replace(/\b(High|Low) (?:in the |around )/gi, '$1 ').replace(/\bexcept (?:in the |around )/g, 'except ').replace(/(\d+) to (\d+)/g, '$1-$2');
+  function landZoneHtml(z) {
+    const late = z.expires && now() > z.expires, wind = s => shortTown((s || '').replace(/\s+winds?\b/gi, '').replace(/^Light$/i, 'Light'));
+    return `<section class="zone land">${z.alerts.map(a => `<span class="alert ${sev(a)}">${esc(a)}</span>`).join('')}${late ? '<span class="alert">This forecast has expired. Check the source.</span>' : ''}`
+      + (z.periods.length ? `<table><thead><tr><th>Period</th><th>Weather</th><th>Temp °F</th><th>Wind (mph)</th></tr></thead><tbody>${z.periods.map(p => `<tr><td>${esc(nice(p.name))}</td><td>${esc(when(p.wx)) || '–'}</td><td>${esc(shortTemp(p.temp)) || '–'}</td><td>${esc(wind(p.wind)) || '–'}</td></tr>`).join('')}</tbody></table>
+<details class="txt"><summary>Full NWS wording</summary>${z.periods.map(p => `<p><b>${esc(nice(p.name))}.</b> ${esc(p.text)}</p>`).join('')}</details>` : '<p class="none">This forecast could not be loaded. Use the source link.</p>')
+      + `<p class="src">${z.issued_ts ? `Issued ${esc(full(z.issued_ts))}. ` : ''}${link(zoneUrl(z.id), 'View source: NWS zone page')}</p></section>`;
+  }
   let zoneSel = 'all';
   function marine(el) {
     const [home, far] = zonesBy();
@@ -313,7 +322,7 @@ const S = {};
     tideId = R().tide; townSel = R().town; zoneSel = 'all';
   };
   const regionSelect = after => { const el = $('#regionSel'); el.innerHTML = Object.keys(REGIONS).map(n => `<option${n === region ? ' selected' : ''}>${n}</option>`).join(''); el.onchange = () => { setRegion(el.value); el.blur(); after(); }; };
-  Object.assign(S, {sun, regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, stationUrl, sourceName, pointUrl, load, remember});
+  Object.assign(S, {sun, regionSelect, region: () => R(), $, esc, clock, full, dayClock, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, zoneHtml, landZoneHtml, stationUrl, sourceName, pointUrl, load, remember});
   const want = document.body.dataset.view;
   if (want) {
     const view = want === 'auto' ? (innerWidth < 821 ? 'mobile' : 'desktop') : want;

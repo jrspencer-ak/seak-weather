@@ -14,7 +14,7 @@
     _updateScales(m) { for (const [el, unit, name] of [[this._mScale, 1609.344, 'mi'], [this._nm, 1852, 'nm']]) { const max = m / unit, p = 10 ** Math.floor(Math.log10(max)), v = [5, 2, 1].find(k => k * p <= max) * p; this._updateScale(el, `${+v.toPrecision(1)} ${name}`, v / max); } },
   });
   new Scale({position: 'bottomright', maxWidth: 110}).addTo(map); map.attributionControl.setPrefix('Leaflet');
-  for (const [n, z] of [['zones', 350], ['land', 360], ['names', 610]]) map.createPane(n).style.zIndex = z;
+  for (const [n, z] of [['landzones', 345], ['zones', 350], ['land', 360], ['names', 610]]) map.createPane(n).style.zIndex = z;
   map.getPane('land').style.pointerEvents = 'none'; map.getPane('names').style.pointerEvents = 'none';
   const pc = document.createElement('i'); pc.style.color = 'var(--land)'; document.body.append(pc);
   const tone = n => { pc.style.color = `var(${n})`; return getComputedStyle(pc).color; };
@@ -73,7 +73,9 @@
   // Every spot by name, since some sit under a station's arrow until the map is zoomed in
   const list = document.createElement('select'); list.id = 'spots'; list.hidden = true; list.setAttribute('aria-label', 'Forecast spots'); $('#map').after(list);
   const fillList = () => {
-    const a = [...(S.d.spots || [])].sort((p, q) => p.name.localeCompare(q.name)); list.hidden = !a.length;
+    const a = [...(S.d.spots || [])].sort((p, q) => p.name.localeCompare(q.name)); list.hidden = !a.length || !shows.spots;
+    const have = {spots: a.length, landzones: S.d.land_zones?.length}; boxes.hidden = !have.spots && !have.landzones;
+    boxes.querySelectorAll('label').forEach(l => { l.hidden = !have[l.dataset.for]; });
     const group = (label, b) => b.length ? `<optgroup label="${label}">${b.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</optgroup>` : '';
     list.innerHTML = '<option value="">Forecast spots</option>' + group('Water', a.filter(s => !s.land)) + group('Land', a.filter(s => s.land));
   };
@@ -82,9 +84,16 @@
     const z = Math.max(map.getZoom(), 11), p = map.project([s.lat, s.lon], z), side = innerWidth > 820;      // keep the spot clear of the panel
     map.setView(map.unproject(p.add(side ? [200, 0] : [0, map.getSize().y * .27]), z), z); spot(s);
   };
+  /* What the map shows. Marine zones and stations are always on. The choices are remembered. */
+  const shows = {spots: true, landzones: true}, boxes = document.createElement('fieldset');
+  try { for (const k in shows) if (localStorage.getItem('show-' + k) === 'no') shows[k] = false; } catch { /* storage is off */ }
+  boxes.id = 'shows'; boxes.hidden = true; $('#map').after(boxes);
+  boxes.innerHTML = '<legend>Show</legend>' + [['spots', 'Spot forecasts'], ['landzones', 'Land zones']].map(([k, n]) => `<label data-for="${k}"><input type="checkbox" value="${k}"${shows[k] ? ' checked' : ''}> ${n}</label>`).join('');
+  boxes.onchange = e => { const k = e.target.value; shows[k] = e.target.checked; try { localStorage.setItem('show-' + k, shows[k] ? 'yes' : 'no'); } catch { /* storage is off */ } fillList(); redraw(); };
   const pin = '<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 31C12 31 23 19 23 11.5A11 11 0 0 0 1 11.5C1 19 12 31 12 31Z" stroke="#fff" stroke-width="2"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg>';
   const mini = pin.replace('width="24" height="32"', 'class="mini" width="15" height="20"');
   const zone = z => { openId = z.id; show(head(z.name) + S.zoneHtml(z, false)); };
+  const landZone = z => { openId = z.id; show(head(z.name) + S.landZoneHtml(z)); };
 
   /* ---------- arrows ---------- */
   const icon = (s, small, more, text) => {
@@ -106,7 +115,7 @@
       if (!hit && w && text) { const R = box(p, 20, -17, 48, 34), L_ = box(p, -68, -17, 48, 34), c = !hits(R) ? ['r', R] : !hits(L_) ? ['l', L_] : null; if (c) { q.side = c[0]; take(c[1], q); } else hit = hits(R); }
       if (hit && z < 13) hit.o.m.push(s); else { take(me, q); shown.push(q); }
     }
-    const spots = z < 8 ? [] : S.d.spots || [], pins = new Set(z < 10 ? [] : spots.filter(s => { const k = box(at(s), -12, -32, 24, 32); if (hits(k)) return false; take(k, {m: []}); return true; }));    // small pins until there is room for full-size ones
+    const spots = z < 8 || !shows.spots ? [] : S.d.spots || [], pins = new Set(z < 10 ? [] : spots.filter(s => { const k = box(at(s), -12, -32, 24, 32); if (hits(k)) return false; take(k, {m: []}); return true; }));    // small pins until there is room for full-size ones
     const top = new Map(shown.map(q => [q.s.id, q]));
     for (const s of [...list].reverse()) {
       const big = top.has(s.id), n = s.now, ok = fresh(n) && n.wind != null;
@@ -130,6 +139,7 @@
     }
     for (const [n, la, lo, min] of TOWNS) if (z >= min) name(n, la, lo, 'town', [['right', 2, 0], ['left', -2, 0], ['right', 2, 26], ['right', 2, -26], ['left', -2, 26], ['left', -2, -26], ['right', 22, 0], ['left', -22, 0], ['right', 2, 40], ['right', 2, -40]], n.length * 7.5, 18);
     if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16, onTopo && q.alerts.length ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${alertColor(q)};color:${alertColor(q) === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
+    if (z >= 7.5 && shows.landzones) for (const q of S.d.land_zones || []) { const c = alertColor(q); name(q.short, q.lat, q.lon, 'zn ln', [0, 26, -26, 52, -52, 78, -78].map(y => ['center', 0, y]), 100, 32, c ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${c};color:${c === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
   }
   const alertColor = z => { const a = z.alerts.map(sev); return a.includes('storm') ? '#7a2fb0' : a.includes('gale') ? '#c51f36' : z.alerts.length ? '#e8b400' : ''; };
   /* Only the lines where one zone meets another, or that cross open ocean. The stretches that follow the shore are left out,
@@ -148,8 +158,17 @@
       return next[0] && next[1] ? s.id < next[0] : s.len > .15;                // a shared line is drawn once
     }).map(s => [[s.a[1], s.a[0]], [s.b[1], s.b[0]]]);
   }
+  function landZones() {
+    if (!shows.landzones || !S.d.land_zones?.length || !lz) return;
+    const far = map.getZoom() < 8;
+    if (lz.lines?.length) zoneLayers.push(L.polyline(lz.lines.map(l => l.map(([x, y]) => [y, x])), {pane: 'landzones', color: '#6b3f12', weight: 1.8, dashArray: '2 5', opacity: .8, interactive: false}).addTo(map));
+    for (const z of S.d.land_zones) {
+      const g = lz.zones?.[z.id]; if (!g) continue;
+      zoneLayers.push(L.polygon(g.map(p => p.map(r => r.map(([x, y]) => [y, x]))), {pane: 'landzones', stroke: false, fillColor: alertColor(z) || '#6b3f12', fillOpacity: far && z.alerts.length ? .25 : 0}).on('click', e => { L.DomEvent.stopPropagation(e); if (panel.hidden) landZone(z); else close(); }).addTo(map));
+    }
+  }
   function zones() {
-    zoneLayers.forEach(l => l.remove()); zoneLayers = []; const onTopo = works, far = map.getZoom() < 8;
+    zoneLayers.forEach(l => l.remove()); zoneLayers = []; landZones(); const onTopo = works, far = map.getZoom() < 8;
     if (onTopo) zoneLayers.push(L.polyline(edges ??= borders(), {pane: 'zones', color: '#173f58', weight: 1.6, dashArray: '6 5', opacity: .75, interactive: false}).addTo(map));
     for (const z of S.d.zones) {
       const g = zl.zones?.[z.id]; if (!g) continue;
@@ -163,7 +182,7 @@
   $('summary', key).onclick = () => keep(key.open ? 'shut' : 'open');
   const legend = () => { $('div', key).innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Arrow: weather station reading.<br>Pin: NWS spot forecast. Hold anywhere for link.`; };
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
-  let edges = null, asked = null, ready = false;
+  let lz = null, edges = null, asked = null, ready = false;
   const redraw = () => { legend(); if (ready) { zones(); arrows(); } };
   const simple = show => {                    // the coastline file is only downloaded if it is needed
     if (!show) { coast?.remove(); return; }
@@ -178,7 +197,8 @@
   setTimeout(() => { if (works === null) { works = false; base(); } }, 6000);      // slow or blocked: show the simple coast meanwhile
   base();
   Promise.all([S.load(), get(AREA.data + 'zones.json').catch(() => get(AREA.outlines))]).then(([, z]) => {
-    zl = z; ready = true; fillList(); if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
+    zl = z; if (!z.official) map.getPane('landzones').style.zIndex = 355;      // rough marine shapes must not cover the land
+    if (S.d.land_zones?.length) get(AREA.data + 'land_zones.json').then(x => { lz = x; zones(); }).catch(() => {}); ready = true; fillList(); if (!z.official) map.attributionControl.addAttribution('Zone lines approximate');
     redraw(); map.on('zoomend', () => { zones(); arrows(); });
     setInterval(() => { if (!document.hidden) { const was = S.d.made; S.load().then(() => { if (S.d.made !== was) { legend(); fillList(); zones(); arrows(); } }).catch(() => {}); } }, 300000);
   }).catch(() => { $('#updated').textContent = 'The map data could not be loaded. Reload to try again.'; });

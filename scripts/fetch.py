@@ -214,6 +214,28 @@ def parse_marine(text, zone):
     return dict(issued=issued.group(0), expires=expires, alerts=alerts, periods=periods)
 
 
+def split_land(text):
+    """Sort the sentences of one land period into weather, temperature and wind (mph)."""
+    r = dict(wx=[], temp=[], wind=[])
+    for s in re.split(r"\.\s+", text.strip().rstrip(".")):
+        s = s.strip()
+        if s:
+            k = "wind" if re.search(r"\bwinds?\b|\bgust", s, re.I) else "temp" if re.search(r"\b(highs?|lows?|temperatures?|wind chills?)\b", s, re.I) else "wx"
+            r[k].append(s)
+    return {k: ". ".join(v) for k, v in r.items()}
+
+
+def parse_land(text, zone):
+    """Zone Forecast Product for one public zone. Its layout matches the marine text, plus a table after &&."""
+    i = text.find(zone + "-")
+    if i < 0:
+        raise ValueError(f"{zone}: zone not found in the forecast text")
+    r = parse_marine(text[:i] + text[i:].split("&&")[0], zone)
+    r["alerts"] = [re.sub(r"\b(am|pm|akst|akdt)\b", lambda m: m.group(0).upper(), a) for a in r["alerts"]]
+    r["periods"] = [dict(name=p["name"], text=p["text"], **split_land(p["text"])) for p in r["periods"]]
+    return r
+
+
 def ak_now(ts):
     from zoneinfo import ZoneInfo
     return datetime.fromtimestamp(ts, ZoneInfo("America/Juneau"))
@@ -464,6 +486,44 @@ def zone_outlines(old):
         return dict(official=True, zones=dict(ex.map(one, CFG["zones"])))
 
 
+def land_outlines(old):
+    """Land zone shapes for tapping, and the lines where two land zones meet. NWS changes these about once a year."""
+    ids = [z[0] for z in CFG["land_zones"]]
+    if sorted(old.get("zones", {})) == sorted(ids) and time.time() - old.get("got", 0) < 30 * 86400:
+        return old
+
+    def one(zid):
+        return zid, [p[0] for p in polygons(json.loads(get(f"https://api.weather.gov/zones/forecast/{zid}"))["geometry"])]
+    with ThreadPoolExecutor(4) as ex:
+        raw = dict(ex.map(one, ids))
+    spot = lambda p: (round(p[0], 4), round(p[1], 4))
+    users = {}
+    for zid, rings in raw.items():
+        for ring in rings:
+            for p in ring:
+                users.setdefault(spot(p), set()).add(zid)
+    lines, zones = [], {}
+    for zid, rings in raw.items():
+        for ring in rings:                  # neighbors share the same corner points along a common border
+            run, other = [], set()
+            for p in ring + [None]:
+                near = {o for o in users[spot(p)] if o > zid} if p else set()
+                if run and near & other:
+                    run.append(p)
+                    other = near & other
+                    continue
+                if len(run) > 1:
+                    lines.append(thin(run, 0.002))
+                run, other = ([p], near) if near else ([], set())
+        area2 = lambda r: abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:])))
+        big = [r for r in rings if area2(r) > 0.001] or rings       # leaves out islets under about a square mile
+        zones[zid] = [[thin(r, 0.003)] for r in big]
+        zones[zid] = [p for p in zones[zid] if len(p[0]) > 3]
+        if not zones[zid]:
+            raise ValueError(f"{zid}: no outline")
+    return dict(got=int(time.time()), zones=zones, lines=lines)
+
+
 # ---------- run ----------
 def attempt(label, fn, fallback=None):
     try:
@@ -573,6 +633,22 @@ def area():
     with ThreadPoolExecutor(4) as ex:
         zones = list(ex.map(zone, CFG["zones"]))
 
+    # Land zones
+    old_lz = {z["id"]: z for z in old.get("land_zones", [])}
+
+    def land_zone(z):
+        zid, name, short, la, lo = z
+        place = dict(id=zid, name=name, short=short, lat=la, lon=lo)
+        r = attempt(f"land zone {zid}", lambda: parse_land(get(f"https://tgftp.nws.noaa.gov/data/forecasts/zone/ak/{zid.lower()}.txt"), zid))
+        if not r:
+            return {**(old_lz.get(zid) or dict(periods=[], alerts=[], issued=None, expires=None)), **place}
+        return {**r, **place, "issued_ts": issued_ts(r["issued"])}
+    with ThreadPoolExecutor(4) as ex:
+        land_zones = list(ex.map(land_zone, CFG.get("land_zones", [])))
+    if land_zones:
+        shapes = load(DATA / "land_zones.json", {})
+        save(DATA / "land_zones.json", attempt("land zone outlines", lambda: land_outlines(shapes)) or shapes)
+
     # Tides
     old_t = {t["id"]: t for t in old.get("tides", [])}
     day0 = datetime.fromtimestamp(now, timezone.utc) - timedelta(days=1)
@@ -611,7 +687,7 @@ def area():
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
     save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
-    save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones,
+    save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones, land_zones=land_zones,
                                     tides=tides, towns=towns, problems=len(errors),
                                     snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))
 

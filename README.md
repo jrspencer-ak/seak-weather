@@ -28,6 +28,10 @@ Edit `scripts/config.json` (Southeast) or `scripts/config-pws.json` (Prince Will
 
 The pins come from `spots.txt` (Southeast) and `spots-pws.txt` (Prince William Sound), one `Name, latitude, longitude` per line under a `[Water]` or `[Land]` heading. Spots under `[Land]` are also listed in the Land forecasts section. Press and hold on the wind map to read any point's coordinates. Bad lines are skipped and named in the Actions log.
 
+## Land zones on the map
+
+The NWS land forecast zones are listed under `land_zones` in `scripts/config.json`: zone number, official name, map label, and where the label goes.
+
 ## Keep in mind
 
 - GitHub turns off scheduled runs after 60 days with no changes to the repository. It emails first. To turn it back on, open **Actions** and select **Enable workflow**.
