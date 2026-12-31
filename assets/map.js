@@ -1,6 +1,6 @@
-/* Wind map: one arrow per station, forecast zones underneath, details in a panel. */
+/* Map: one arrow per station, forecast zones underneath, details in a panel. */
 {
-  const {$, esc, clock, full, dayClock, link, color, card, r0, fresh, sev, now} = S;
+  const {$, esc, clock, full, dayClock, dayHour, link, color, card, r0, fresh, sev, now} = S;
   const v = S.remember(); $('#back').href = v === 'mobile' || v === 'desktop' ? AREA.pages + v + '.html' : AREA.index;
   const css = n => getComputedStyle(document.body).getPropertyValue(n);
   const map = L.map('map', {zoomControl: false, minZoom: 5, maxZoom: 13, zoomSnap: .5, maxBounds: AREA.limits, maxBoundsViscosity: .8});
@@ -37,6 +37,7 @@
   const show = html => { panel.innerHTML = html; panel.hidden = false; panel.scrollTop = 0; $('.x', panel).onclick = close; };
   const head = t => `<div class="head"><h2>${esc(t)}</h2><button class="x" aria-label="Close">×</button></div>`;
   const rows = (list, gap) => { const out = []; let last = -1e12; for (const r of list) if (r[0] - last >= gap - 60) { out.push(r); last = r[0]; } return out; };
+  const sky = (s, r) => esc(S.skyWord(r[9], S.isNight(s, r[0]))) || '–';
   async function station(s) {
     openId = s.id; const n = s.now, ok = fresh(n);
     show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts"><div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div><div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div>${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
@@ -44,7 +45,7 @@
     let d; try { const r = await fetch(`${AREA.data}stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { if (openId === s.id) $('.more', panel).innerHTML = '<p class="none">History and forecast could not be loaded.</p>'; return; }
     if (openId !== s.id) return;
     const t = now(), past = d.history.filter(r => r[0] >= t - 90000), fut = d.forecast.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), any = past.some(r => r[2] != null);
-    const table = (list, chance) => `<table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th><th>${chance ? 'Precip' : 'Air °F'}</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td><td>${chance ? `${r[4] == null ? '–' : r[4] + '%'}<small>${esc(r[6])}</small>` : r[5] == null ? '–' : r0(r[5]) + '°'}</td></tr>`).join('')}</tbody></table>`;
+    const table = (list, chance) => `<table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th><th>${chance ? 'Sky</th><th>Precip' : 'Air °F'}</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td><td>${chance ? `${sky(s, r)}</td><td>${S.wetCell(r)}` : r[5] == null ? '–' : r0(r[5]) + '°'}</td></tr>`).join('')}</tbody></table>`;
     const pre = S.d.preview ? '<p class="none">Not loaded in this preview.</p>' : null;
     $('.more', panel).innerHTML = `<details${any ? ' open' : ''}><summary>Past 24 hours</summary><div class="a"></div>${any ? table(rows([...past].reverse().map(r => r).reduce((o, r) => (o.push([-r[0], ...r.slice(1)]), o), []), 3600).map(r => [-r[0], ...r.slice(1)])) : pre || '<p class="none">This station has not reported wind in the past day.</p>'}<p class="src">${link(S.stationUrl(s), S.sourceName(s))}</p></details>
 <details${fut.length ? ' open' : ''}><summary>NWS forecast at this spot</summary><div class="b"></div>${fut.length ? table(rows(fut, 10800), true) : pre || '<p class="none">No point forecast is loaded.</p>'}<p class="src">${d.made ? `Forecast made ${esc(full(Date.parse(d.made) / 1000))}. ` : ''}${link(S.pointUrl(s), 'View source: NWS point forecast')}</p></details>`;
@@ -61,7 +62,7 @@
     if (!fut.length) { box.innerHTML = '<p class="none">This forecast could not be loaded. Use the source link.</p>' + src; return; }
     // One extra column: waves on the water, snow level on land, when NWS gives them
     const [label, cell] = !s.land && fut.some(r => r[7] != null) ? ['Waves', r => r[7] == null ? '–' : r0(r[7]) + ' ft'] : s.land && fut.some(r => r[8] != null) ? ['Snow level', r => r[8] == null ? '–' : (Math.round(r[8] / 100) * 100).toLocaleString('en-US') + ' ft'] : [];
-    box.innerHTML = `<p class="src">NWS forecast for this spot, not a measurement.</p><div class="b"></div><table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th>${label ? `<th>${label}</th>` : ''}<th>Air °F</th><th>Precip</th></tr></thead><tbody>${rows(fut, 10800).map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td>${label ? `<td>${cell(r)}</td>` : ''}<td>${r[5] == null ? '–' : r0(r[5]) + '°'}</td><td>${r[4] == null ? '–' : r[4] + '%'}<small>${esc(r[6])}</small></td></tr>`).join('')}</tbody></table>${d.made ? `<p class="src">Forecast made ${esc(full(Date.parse(d.made) / 1000))}.</p>` : ''}${src}`;
+    box.innerHTML = `<p class="src">NWS forecast for this spot, not a measurement.</p><div class="b"></div><table class="spotf"><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust</th>${label ? `<th>${label}</th>` : ''}<th>Air</th><th>Sky</th><th>Precip</th></tr></thead><tbody>${rows(fut, 10800).map(r => `<tr><td>${esc(dayHour(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td>${label ? `<td>${cell(r)}</td>` : ''}<td>${r[5] == null ? '–' : r0(r[5]) + '°'}</td><td>${sky(s, r)}</td><td>${S.wetCell(r)}</td></tr>`).join('')}</tbody></table>${d.made ? `<p class="src">Forecast made ${esc(full(Date.parse(d.made) / 1000))}.</p>` : ''}${src}`;
     S.windPlot($('.b', panel), fut, 'Forecast wind (kt)', fut[0][0], fut[fut.length - 1][0]);
   }
   // Press and hold, or right-click, gives any point's coordinates and its NWS page
@@ -74,8 +75,7 @@
   const list = document.createElement('select'); list.id = 'spots'; list.hidden = true; list.setAttribute('aria-label', 'Forecast spots'); $('#map').after(list);
   const fillList = () => {
     const a = [...(S.d.spots || [])].sort((p, q) => p.name.localeCompare(q.name)); list.hidden = !a.length || !shows.spots;
-    const have = {spots: a.length, landzones: S.d.land_zones?.length}; boxes.hidden = !have.spots && !have.landzones;
-    boxes.querySelectorAll('label').forEach(l => { l.hidden = !have[l.dataset.for]; });
+    boxes.hidden = !a.length;
     const group = (label, b) => b.length ? `<optgroup label="${label}">${b.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</optgroup>` : '';
     list.innerHTML = '<option value="">Forecast spots</option>' + group('Water', a.filter(s => !s.land)) + group('Land', a.filter(s => s.land));
   };
@@ -84,11 +84,11 @@
     const z = Math.max(map.getZoom(), 11), p = map.project([s.lat, s.lon], z), side = innerWidth > 820;      // keep the spot clear of the panel
     map.setView(map.unproject(p.add(side ? [200, 0] : [0, map.getSize().y * .27]), z), z); spot(s);
   };
-  /* What the map shows. Marine zones and stations are always on. The choices are remembered. */
-  const shows = {spots: true, landzones: true}, boxes = document.createElement('fieldset');
+  /* Spot forecasts can be turned off. Everything else is always on. The choice is remembered. */
+  const shows = {spots: true}, boxes = document.createElement('fieldset');
   try { for (const k in shows) if (localStorage.getItem('show-' + k) === 'no') shows[k] = false; } catch { /* storage is off */ }
   boxes.id = 'shows'; boxes.hidden = true; $('#map').after(boxes);
-  boxes.innerHTML = '<legend>Show</legend>' + [['spots', 'Spot forecasts'], ['landzones', 'Land zones']].map(([k, n]) => `<label data-for="${k}"><input type="checkbox" value="${k}"${shows[k] ? ' checked' : ''}> ${n}</label>`).join('');
+  boxes.innerHTML = [['spots', 'Show spot forecasts']].map(([k, n]) => `<label data-for="${k}"><input type="checkbox" value="${k}"${shows[k] ? ' checked' : ''}> ${n}</label>`).join('');
   boxes.onchange = e => { const k = e.target.value; shows[k] = e.target.checked; try { localStorage.setItem('show-' + k, shows[k] ? 'yes' : 'no'); } catch { /* storage is off */ } fillList(); redraw(); };
   const pin = '<svg width="24" height="32" viewBox="0 0 24 32"><path d="M12 31C12 31 23 19 23 11.5A11 11 0 0 0 1 11.5C1 19 12 31 12 31Z" stroke="#fff" stroke-width="2"/><circle cx="12" cy="11.5" r="4.2" fill="#fff"/></svg>';
   const mini = pin.replace('width="24" height="32"', 'class="mini" width="15" height="20"');
@@ -139,7 +139,7 @@
     }
     for (const [n, la, lo, min] of TOWNS) if (z >= min) name(n, la, lo, 'town', [['right', 2, 0], ['left', -2, 0], ['right', 2, 26], ['right', 2, -26], ['left', -2, 26], ['left', -2, -26], ['right', 22, 0], ['left', -22, 0], ['right', 2, 40], ['right', 2, -40]], n.length * 7.5, 18);
     if (z >= 8) for (const q of S.d.zones) if (q.lat) { const n = q.name.split(',')[0]; name(n, q.lat, q.lon + (q.id === 'PKZ031' ? .12 : 0), 'zn', [0, 30, -30, 60, -60, 90].map(y => ['center', 0, y]), Math.min(110, n.length * 7.5), n.length > 14 ? 32 : 16, onTopo && q.alerts.length ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${alertColor(q)};color:${alertColor(q) === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
-    if (z >= 7.5 && shows.landzones) for (const q of S.d.land_zones || []) { const c = alertColor(q); name(q.short, q.lat, q.lon, 'zn ln', [0, 26, -26, 52, -52, 78, -78].map(y => ['center', 0, y]), 100, 32, c ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${c};color:${c === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
+    if (z >= 7.5) for (const q of S.d.land_zones || []) { const c = alertColor(q); name(q.short, q.lat, q.lon, 'zn ln', [0, 26, -26, 52, -52, 78, -78].map(y => ['center', 0, y]), 100, 32, c ? `display:inline-block;padding:2px 6px;border-radius:3px;background:${c};color:${c === '#e8b400' ? '#14222c' : '#fff'};text-shadow:none` : ''); }
   }
   const alertColor = z => { const a = z.alerts.map(sev); return a.includes('storm') ? '#7a2fb0' : a.includes('gale') ? '#c51f36' : z.alerts.length ? '#e8b400' : ''; };
   /* Only the lines where one zone meets another, or that cross open ocean. The stretches that follow the shore are left out,
@@ -159,7 +159,7 @@
     }).map(s => [[s.a[1], s.a[0]], [s.b[1], s.b[0]]]);
   }
   function landZones() {
-    if (!shows.landzones || !S.d.land_zones?.length || !lz) return;
+    if (!S.d.land_zones?.length || !lz) return;
     const far = map.getZoom() < 8;
     if (lz.lines?.length) zoneLayers.push(L.polyline(lz.lines.map(l => l.map(([x, y]) => [y, x])), {pane: 'landzones', color: '#6b3f12', weight: 1.8, dashArray: '2 5', opacity: .8, interactive: false}).addTo(map));
     for (const z of S.d.land_zones) {
@@ -180,7 +180,7 @@
   const key = document.createElement('details'), keep = v => { try { if (v) localStorage.setItem('legend', v); return localStorage.getItem('legend'); } catch { return v; } };
   key.innerHTML = '<summary>Legend</summary><div></div>'; key.open = (keep() || (innerWidth > 820 ? 'open' : 'shut')) === 'open'; $('#legend').append(key);
   $('summary', key).onclick = () => keep(key.open ? 'shut' : 'open');
-  const legend = () => { $('div', key).innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Arrow: weather station reading.<br>Pin: NWS spot forecast. Hold anywhere for link.`; };
+  const legend = () => { $('div', key).innerHTML = `Wind (kt), ring shows gusts<i style="background:linear-gradient(90deg,${[0, 5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40].map(k => `${color(k)} ${k / .4}%`).join(',')})"></i><div class="tk"><span>0</span><span>10</span><span>20</span><span>30</span><span>40+</span></div>Arrow: weather station reading.<br>Pin: NWS spot forecast.`; };
   const get = u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
   let lz = null, edges = null, asked = null, ready = false;
   const redraw = () => { legend(); if (ready) { zones(); arrows(); } };

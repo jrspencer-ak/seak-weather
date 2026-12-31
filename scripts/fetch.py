@@ -290,7 +290,7 @@ UNITS = {"km_h-1": lambda v: v * 0.539957, "m_s-1": lambda v: v * 1.943844, "kt"
          "degC": lambda v: v * 9 / 5 + 32, "degF": lambda v: v, "percent": lambda v: v,
          "degree_(angle)": lambda v: v, "m": lambda v: v * 3.28084}
 GRID_KINDS = dict(windDirection=("degree_(angle)",), windSpeed=("km_h-1", "m_s-1", "kt"), windGust=("km_h-1", "m_s-1", "kt"),
-                  probabilityOfPrecipitation=("percent",), temperature=("degC", "degF"), waveHeight=("m",), snowLevel=("m",))
+                  probabilityOfPrecipitation=("percent",), temperature=("degC", "degF"), waveHeight=("m",), snowLevel=("m",), skyCover=("percent",))
 
 
 def span(valid):
@@ -319,7 +319,7 @@ def snow_season(ts):
 
 
 def parse_grid(obj, now, days=7):
-    """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft, snow level ft]."""
+    """Hourly rows of [t, dir, wind kt, gust kt, chance %, temp F, weather, waves ft, snow level ft, cloud cover %]."""
     p, cols = obj["properties"], {}
     for name, allowed in GRID_KINDS.items():
         layer = p.get(name) or {}
@@ -341,7 +341,7 @@ def parse_grid(obj, now, days=7):
         t, n = span(v["validTime"])
         for k in range(n):
             wx[t + 3600 * k] = describe(v["value"])
-    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t), cols["snowLevel"].get(t) if snow_season(t) else None]
+    rows = [[t] + [cols[k].get(t) for k in list(GRID_KINDS)[:5]] + [wx.get(t, ""), cols["waveHeight"].get(t), cols["snowLevel"].get(t) if snow_season(t) else None, cols["skyCover"].get(t)]
             for t in sorted(cols["windSpeed"]) if now - 7200 <= t < now + days * 86400]
     if not rows:
         raise ValueError("the grid data has no current hours")
@@ -368,7 +368,7 @@ def parse_hourly(obj):
             rows.append([int(t), v("windDirection"),
                          None if w is None else round(w * to_kt, 1),
                          None if g is None else round(g * to_kt, 1),
-                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else "", v("significantWaveHeight"), None])
+                         v("pop"), v("temperature"), wx[i].strip() if i < len(wx) else "", v("significantWaveHeight"), None, v("cloudAmount")])
     if not rows:
         raise ValueError("no hourly rows")
     return dict(made=obj.get("creationDate"), rows=rows)
@@ -552,7 +552,7 @@ def area():
             stations.append(dict(id=aid, name=name, lat=spot[0], lon=spot[1], group=near[4], town=1, kind="airport"))
 
     # Point forecasts are shared between stations that sit on the same spot
-    cache = load(DATA / "grid_cache3.json", {})
+    cache = load(DATA / "grid_cache4.json", {})
     grids = load(DATA / "grids.json", {})
 
     def hourly(la, lo, exact=False):         # hand-picked spots always use their own NWS grid square
@@ -686,7 +686,7 @@ def area():
     shapes = attempt("zone outlines", lambda: zone_outlines(shapes)) or shapes or load(ROOT / CFG.get("outlines", "assets/zones_approx.json"), {})
     save(DATA / "zones.json", shapes)
     save(DATA / "grids.json", grids)
-    save(DATA / "grid_cache3.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
+    save(DATA / "grid_cache4.json", {k: v for k, v in cache.items() if now - v["got"] < 2 * 86400})
     save(DATA / "latest.json", dict(made=now, groups=CFG["station_groups"], stations=stations, spots=spots, zones=zones, land_zones=land_zones,
                                     tides=tides, towns=towns, problems=len(errors),
                                     snow=sum(any(len(x) > 8 and x[8] is not None for x in w["hourly"]) for w in towns)))

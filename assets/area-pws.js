@@ -1,8 +1,8 @@
 /* Settings for the Prince William Sound pages. See area-seak.js for what each part means. */
 const AREA = {
-  name: 'Prince William Sound', key: 'pws-', data: 'data/pws/', pages: 'pws-', index: 'pws.html', start: 'Whittier',
+  name: 'PWS', key: 'pws-', data: 'data/pws/', pages: 'pws-', index: 'pws.html', start: 'Whittier',
   coast: 'assets/coast-pws.json', outlines: 'assets/zones_approx-pws.json', bounds: [[59.4, -149], [61.25, -144.4]], limits: [[58.7, -151.2], [61.9, -142.2]],
-  other: {name: 'Southeast Alaska', page: 'index'},
+  other: {name: 'SE Alaska', page: 'index'},
   regions: {
     'Chenega': {at: [60.066, -148.011], r: 25, zones: ['PKZ726', 'PKZ715'], tide: '9454764', town: 'Chenega', first: [3, 0]},
     'Cordova': {at: [60.543, -145.757], r: 25, zones: ['PKZ725', 'PKZ711'], tide: '9454050', town: 'Cordova', first: [2, 3]},
