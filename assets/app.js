@@ -358,7 +358,7 @@ const S = {};
     tideId = R().tide; townSel = R().town; zoneSel = 'all';
   };
   const regionSelect = after => { const el = $('#regionSel'); el.innerHTML = Object.keys(REGIONS).map(n => `<option${n === region ? ' selected' : ''}>${n}</option>`).join(''); el.onchange = () => { setRegion(el.value); el.blur(); after(); }; };
-  Object.assign(S, {sun, regionSelect, region: () => R(), $, esc, clock, full, dayClock, dayHour, link, color, arrow, card, r0, fresh, sev, near, now, windPlot, windCell, gustCell, skyWord, isNight, wetCell, zoneHtml, landZoneHtml, stationUrl, sourceName, pointUrl, load, remember});
+  Object.assign(S, {sun, regionSelect, region: () => R(), $, esc, clock, full, dayClock, dayHour, link, color, arrow, card, r0, fresh, sev, near, now, plot, windPlot, windCell, gustCell, skyWord, isNight, wetCell, zoneHtml, landZoneHtml, stationUrl, sourceName, pointUrl, load, remember});
   const want = document.body.dataset.view;
   if (want) {
     const view = want === 'auto' ? (innerWidth < 821 ? 'mobile' : 'desktop') : want;

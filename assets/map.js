@@ -40,16 +40,23 @@
   const sky = (s, r) => esc(S.skyWord(r[9], S.isNight(s, r[0]))) || '–';
   async function station(s) {
     openId = s.id; const n = s.now, ok = fresh(n);
-    show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts"><div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div><div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div>${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
+    show(head(s.name) + `<details open><summary>Current conditions</summary>${n ? `<div class="facts">${waves(s) ? '' : `<div><b>${n.wind == null ? '–' : n.wind === 0 ? 'Calm' : `${r0(n.wind)} kt`}</b>${n.wind && n.dir != null ? `Wind from ${card(n.dir)}` : 'Wind'}</div><div><b>${n.gust == null ? '–' : r0(n.gust) + ' kt'}</b>Gust</div>`}${n.air == null && waves(s) ? '' : `<div><b>${n.air == null ? '–' : r0(n.air) + '°F'}</b>Air</div>`}${n.water != null ? `<div><b>${r0(n.water)}°F</b>Water</div>` : ''}${n.wave != null ? `<div><b>${n.wave} ft</b>Waves${n.per ? ` at ${r0(n.per)} s` : ''}</div>` : ''}</div>` : '<p class="none">No recent report from this station.</p>'}
 <p class="src">${n ? `${ok ? 'Read' : '<b>Old reading,</b> from'} ${esc(full(n.t))}. ` : ''}${link(S.stationUrl(s), S.sourceName(s))}</p></details><div class="wp"></div><div class="more"><p class="none">Loading history and forecast</p></div>`);
     let d; try { const r = await fetch(`${AREA.data}stations/${encodeURIComponent(s.id)}.json?t=${S.d.made}`); if (!r.ok) throw 0; d = await r.json(); } catch { if (openId === s.id) $('.more', panel).innerHTML = '<p class="none">History and forecast could not be loaded.</p>'; return; }
     if (openId !== s.id) return;
-    const t = now(), past = d.history.filter(r => r[0] >= t - 90000), fut = d.forecast.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), any = past.some(r => r[2] != null);
-    const table = (list, chance) => `<table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th><th>${chance ? 'Sky</th><th>Precip' : 'Air °F'}</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td><td>${chance ? `${sky(s, r)}</td><td>${S.wetCell(r)}` : r[5] == null ? '–' : r0(r[5]) + '°'}</td></tr>`).join('')}</tbody></table>`;
+    const t = now(), past = d.history.filter(r => r[0] >= t - 90000), fut = d.forecast.filter(r => r[0] >= t - 3600 && r[0] <= t + 48 * 3600), any = past.some(r => r[2] != null), seas = past.filter(r => r[6] != null);
+    const table = list => `<table><thead><tr><th>Time</th><th>Wind (kt)</th><th>Gust (kt)</th><th>Sky</th><th>Precip</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td><td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td><td>${sky(s, r)}</td><td>${S.wetCell(r)}</td></tr>`).join('')}</tbody></table>`;
+    const log = () => {                     // measured history, newest first, about one row an hour
+      const sea = seas.length > 2, air = past.some(r => r[5] != null), list = []; let last = 1e12;
+      for (const r of [...past].reverse()) if ((any ? r[2] != null : r[6] != null) && last - r[0] >= 3540) { list.push(r); last = r[0]; }
+      const height = t => { const x = S.near(seas, t); return Math.abs(x[0] - t) <= 3600 ? `${x[6]} ft` : '–'; };      // many buoys only send waves once an hour
+      return `<table><thead><tr><th>Time</th>${any ? '<th>Wind (kt)</th><th>Gust (kt)</th>' : ''}${sea ? '<th>Waves</th>' : ''}${air ? '<th>Air °F</th>' : ''}</tr></thead><tbody>${list.map(r => `<tr><td>${esc(dayClock(r[0]))}</td>${any ? `<td>${S.windCell(r[1], r[2])}</td><td>${S.gustCell(r[3])}</td>` : ''}${sea ? `<td>${height(r[0])}</td>` : ''}${air ? `<td>${r[5] == null ? '–' : r0(r[5]) + '°'}</td>` : ''}</tr>`).join('')}</tbody></table>${any ? '' : '<p class="none">This buoy measures waves, not wind.</p>'}`;
+    };
     const pre = S.d.preview ? '<p class="none">Not loaded in this preview.</p>' : null;
-    $('.more', panel).innerHTML = `<details${any ? ' open' : ''}><summary>Past 24 hours</summary><div class="a"></div>${any ? table(rows([...past].reverse().map(r => r).reduce((o, r) => (o.push([-r[0], ...r.slice(1)]), o), []), 3600).map(r => [-r[0], ...r.slice(1)])) : pre || '<p class="none">This station has not reported wind in the past day.</p>'}<p class="src">${link(S.stationUrl(s), S.sourceName(s))}</p></details>
-<details${fut.length ? ' open' : ''}><summary>NWS forecast at this spot</summary><div class="b"></div>${fut.length ? table(rows(fut, 10800), true) : pre || '<p class="none">No point forecast is loaded.</p>'}<p class="src">${d.made ? `Forecast made ${esc(full(Date.parse(d.made) / 1000))}. ` : ''}${link(S.pointUrl(s), 'View source: NWS point forecast')}</p></details>`;
+    $('.more', panel).innerHTML = `<details${any || seas.length > 2 ? ' open' : ''}><summary>Past 24 hours</summary><div class="a"></div>${any || seas.length > 2 ? log() : pre || '<p class="none">This station has not reported wind in the past day.</p>'}<p class="src">${link(S.stationUrl(s), S.sourceName(s))}</p></details>
+<details${fut.length ? ' open' : ''}><summary>NWS forecast at this spot</summary><div class="b"></div>${fut.length ? table(rows(fut, 10800)) : pre || '<p class="none">No point forecast is loaded.</p>'}<p class="src">${d.made ? `Forecast made ${esc(full(Date.parse(d.made) / 1000))}. ` : ''}${link(S.pointUrl(s), 'View source: NWS point forecast')}</p></details>`;
     if (any) S.windPlot($('.a', panel), past, 'Measured wind (kt)', past[0][0], past[past.length - 1][0]);
+    if (seas.length > 2) S.plot($('.a', panel), {title: 'Measured waves (ft)', h: 150, t0: seas[0][0], t1: seas[seas.length - 1][0], min: 0, atLeast: 3, series: [{pts: seas.map(r => [r[0], r[6]])}], read: k => { const x = S.near(seas, k); return `${esc(dayClock(x[0]))}: ${x[6]} ft`; }});
     if (fut.length) S.windPlot($('.b', panel), fut, 'Forecast wind (kt)', fut[0][0], fut[fut.length - 1][0]);
   }
   /* ---------- forecast spots ---------- (listed in spots.txt and spots-pws.txt) */
@@ -96,8 +103,10 @@
   const landZone = z => { openId = z.id; show(head(z.name) + S.landZoneHtml(z)); };
 
   /* ---------- arrows ---------- */
+  const waves = s => fresh(s.now) && s.now.wind == null && s.now.wave != null;      // buoys that measure waves but not wind
   const icon = (s, small, more, text) => {
     const n = s.now, ok = fresh(n) && n.wind != null, c = ok ? color(n.wind) : '#8b979e', g = ok && n.gust != null ? color(n.gust) : 'none';
+    if (!ok && waves(s)) return L.divIcon({className: 'st', iconSize: [44, 44], html: `<svg width="44" height="44"><circle cx="22" cy="22" r="19" fill="#fff" stroke="#1d6f9c" stroke-width="3.5"/><path d="M8 19q4.7-6 9.3 0t9.3 0 9.3 0M8 27q4.7-6 9.3 0t9.3 0 9.3 0" fill="none" stroke="#1d6f9c" stroke-width="3" stroke-linecap="round"/></svg>${text ? `<span class="lab ${text}">${n.wave} ft<i>waves</i></span>` : ''}`});
     // Stations are always arrows (a square when calm or not reporting). Forecast spots are always pins.
     if (small || !ok) return L.divIcon({className: 'st', iconSize: [24, 24], html: `<svg width="24" height="24">${ok && n.wind && n.dir != null ? `<path transform="rotate(${n.dir + 180} 12 12)" d="M12 2 19 13H15V22H9V13H5Z" fill="${c}" stroke="#14222c" stroke-width="1.2"/>` : `<rect x="7" y="7" width="10" height="10" fill="${c}" stroke="#14222c" stroke-width="1.2"/>`}</svg>`});
     const lab = text ? `<span class="lab ${text}">${n.wind ? r0(n.wind) + ' kt' : 'Calm'}${n.air != null ? `<i>${r0(n.air)}°F</i>` : ''}</span>` : '';
@@ -111,7 +120,7 @@
     const hits = k => taken.find(q => q.b[0] < k[2] && k[0] < q.b[2] && q.b[1] < k[3] && k[1] < q.b[3]), take = (k, o) => taken.push({b: k, o});
     const has = s => fresh(s.now) && s.now.wind != null, list = [...S.d.stations].sort((a, b) => has(b) - has(a) || (a.town ? 1 : 0) - (b.town ? 1 : 0) || (has(a) ? b.now.wind - a.now.wind : 0));
     for (const s of list) {
-      const p = at(s), w = has(s), k = w ? 19 : 9, me = box(p, -k, -k, 2 * k, 2 * k), q = {s, p, m: [], side: null}; let hit = hits(me);
+      const p = at(s), w = has(s) || waves(s), k = w ? 19 : 9, me = box(p, -k, -k, 2 * k, 2 * k), q = {s, p, m: [], side: null}; let hit = hits(me);
       if (!hit && w && text) { const R = box(p, 20, -17, 48, 34), L_ = box(p, -68, -17, 48, 34), c = !hits(R) ? ['r', R] : !hits(L_) ? ['l', L_] : null; if (c) { q.side = c[0]; take(c[1], q); } else hit = hits(R); }
       if (hit && z < 13) hit.o.m.push(s); else { take(me, q); shown.push(q); }
     }

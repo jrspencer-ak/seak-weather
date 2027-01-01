@@ -121,7 +121,7 @@ def parse_latest_obs(text):
 
 
 def parse_history(text, now, hours=24):
-    """realtime2/ID.txt: newest first. Returns [t, dir, wind, gust, pres, air], oldest first."""
+    """realtime2/ID.txt: newest first. Returns [t, dir, wind, gust, pres, air, waves ft], oldest first."""
     rows = []
     for line in text.splitlines():
         p = line.split()
@@ -133,7 +133,8 @@ def parse_history(text, now, hours=24):
             continue
         if t < now - hours * 3600:
             break
-        rows.append([t, num(p[5]), kt(p[6]), kt(p[7]), num(p[12]), c_to_f(p[13])])
+        rows.append([t, num(p[5]), kt(p[6]), kt(p[7]), num(p[12]), c_to_f(p[13]),
+                     None if num(p[8]) is None else round(num(p[8]) * 3.28084, 1)])
     return rows[::-1]
 
 
@@ -588,8 +589,10 @@ def area():
             hist = [r for r in was.get("history", []) if r[0] > now - 86400]
         s["now"] = (obs.get(sid) if s.get("kind") != "airport" else None) or prev.get(sid, {}).get("now")
         if hist and (not s["now"] or hist[-1][0] > s["now"]["t"]):
-            t, d, w, g, pr, air = hist[-1]
+            t, d, w, g, pr, air = hist[-1][:6]
             s["now"] = {**(s["now"] or {}), "t": t, "dir": d, "wind": w, "gust": g, "pres": pr, "air": air}
+            if len(hist[-1]) > 6 and hist[-1][6] is not None:
+                s["now"]["wave"] = hist[-1][6]
         fc = hourly(s["lat"], s["lon"])
         save(f, dict(id=sid, history=hist, forecast=[r for r in (fc or {}).get("rows", []) if now - 3600 <= r[0] < now + 3 * 86400],
                      made=(fc or {}).get("made")))
